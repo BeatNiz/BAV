@@ -1,0 +1,228 @@
+namespace BAndroidVisor;
+
+internal sealed class MainForm : Form
+{
+    private Toolchain _tools = null!;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly System.Windows.Forms.Timer _poll = new() { Interval = 3000 };
+    private readonly CheckedListBox _devices = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, CheckOnClick = true, HorizontalScrollbar = true, IntegralHeight = false };
+    private readonly Button _open = new() { Text = "Abrir seleccionados", Dock = DockStyle.Top, Height = 42, Enabled = false };
+    private readonly Button _refresh = new() { Text = "Actualizar dispositivos", Dock = DockStyle.Top, Height = 35, Enabled = false };
+    private readonly CheckBox _readOnly = new() { Text = "Solo lectura", AutoSize = true };
+    private readonly CheckBox _external = new() { Text = "Ventanas independientes", AutoSize = true };
+    private readonly ThemedComboBox _quality = new() { Width = 270, AccessibleName = "Calidad de imagen" };
+    private readonly ThemedComboBox _mode = new() { Width = 210, AccessibleName = "Vista" };
+    private readonly FlowLayoutPanel _tabs = new() { Dock = DockStyle.Top, Height = 34, AutoScroll = true, WrapContents = false, Visible = false };
+    private readonly TableLayoutPanel _deck = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(20, 23, 29) };
+    private readonly Label _empty = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.LightGray, Text = "BAV\n\nSelecciona uno o varios dispositivos ADB y pulsa Abrir seleccionados.\n\nUsa Pestañas o Mosaico para organizar los visores." };
+    private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 2, 0, 0), Text = "Verificando dependencias…" };
+    private readonly TextBox _diagnostic = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, WordWrap = false };
+    private readonly List<DeviceView> _views = [];
+    private DeviceView? _active;
+    private bool _refreshing, _closing, _closed;
+    private readonly Panel _sidebar = new() { Dock = DockStyle.Left, Width = 252, Padding = new Padding(6) };
+    private readonly ThemedComboBox _theme = new() { Width = 95, AccessibleName = "Tema" };
+
+
+    public MainForm()
+    {
+        Text = "BAV · Dispositivos ADB"; Icon = Branding.AppIcon;
+        StartPosition = FormStartPosition.CenterScreen; Size = new Size(1280, 850); MinimumSize = new Size(820, 500);
+        Font = new Font("Segoe UI", 9);
+        _open.Height = 30; _open.Text = "Abrir";
+        _refresh.Height = 28; _refresh.Text = "Actualizar ADB";
+        _quality.Width = 230; _mode.Width = 155;
+        var options = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 134, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        options.Controls.Add(_readOnly); options.Controls.Add(_external);
+        _quality.Items.AddRange(["Equilibrado · 1600 / 30 fps", "Ligero · 1024 / 20 fps", "Detalle · 2400 / 60 fps"]); _quality.SelectedIndex = 0;
+        options.Controls.Add(_quality);
+        options.Controls.Add(new Label { Text = "Opciones para sesiones nuevas.\nAutoriza la depuración en cada Android.", AutoSize = true });
+        var deviceFrame = new ThemedBorderPanel { Dock = DockStyle.Fill };
+        deviceFrame.Controls.Add(_devices);
+        _sidebar.Controls.Add(deviceFrame); _sidebar.Controls.Add(_open); _sidebar.Controls.Add(_refresh); _sidebar.Controls.Add(options);
+        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, WrapContents = false, Padding = new Padding(2) };
+        var devicesButton = new Button { Text = "Dispositivos", AutoSize = true, Height = 26 };
+        devicesButton.Click += (_, _) => _sidebar.Visible = !_sidebar.Visible;
+        toolbar.Controls.Add(devicesButton);
+        _mode.Items.AddRange(["Pestañas", "Mosaico"]); _mode.SelectedIndex = 0; toolbar.Controls.Add(_mode);
+        _theme.Items.AddRange(["Oscuro", "Claro"]); _theme.SelectedIndex = 0; toolbar.Controls.Add(_theme);
+        var diagnostics = new Button { Text = "Diagnóstico", AutoSize = true, Height = 26 };
+        diagnostics.Click += (_, _) => ShowDiagnostics(); toolbar.Controls.Add(diagnostics);
+        var help = new Button { Text = "Ayuda", AutoSize = true, Height = 26 };
+        help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. Los controles de cada panel se dirigen solo a ese Android.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ↗ Separar · × Cerrar\n\nEl modo Solo lectura desactiva la interacción. Audio y portapapeles automático están desactivados; pegar manualmente sí puede transferir texto.\n\nLas pestañas ocultas mantienen su conexión. Si te desconectas, cierra y abre la sesión.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        toolbar.Controls.Add(help);
+        var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(2) };
+        content.Controls.Add(_deck); content.Controls.Add(_tabs);
+        Controls.Add(content); Controls.Add(_sidebar); Controls.Add(toolbar); Controls.Add(_status);
+        _deck.Tag = "video"; _empty.Tag = "video"; _deck.Controls.Add(_empty);
+        _theme.SelectedIndexChanged += (_, _) => ApplyTheme();
+        _mode.SelectedIndexChanged += (_, _) => ArrangeViews();
+        _open.Click += (_, _) => OpenSelected();
+        _refresh.Click += async (_, _) => await RefreshDevicesAsync();
+        _poll.Tick += async (_, _) => await RefreshDevicesAsync();
+        Shown += async (_, _) => { ApplyTheme(); await InitializeAsync(); };
+        FormClosing += OnClosing;
+        ApplyTheme();
+    }
+
+    private void ApplyTheme()
+    {
+        Theme.Dark = _theme.SelectedIndex != 1;
+        Theme.Apply(this);
+        HighlightTabs();
+    }
+
+    private void HighlightTabs()
+    {
+        foreach (Button tab in _tabs.Controls)
+            if (tab.Tag == _active) tab.BackColor = Theme.Accent;
+    }
+
+    private async Task InitializeAsync()
+    {
+        try
+        {
+            _tools = await Task.Run(BundledTools.Prepare);
+            if (_closing) return;
+            _open.Enabled = _refresh.Enabled = true;
+            await RefreshDevicesAsync();
+            if (!_closing) _poll.Start();
+        }
+        catch (Exception ex)
+        {
+            if (_closing) return;
+            _status.Text = "Dependencias no disponibles o modificadas.";
+            Log(ex.Message);
+            MessageBox.Show(this, ex.Message + "\n\nVuelve a compilar con scripts/Build.ps1. La caché local está en %LOCALAPPDATA%/BAV/runtime.", "No se pudo iniciar", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task RefreshDevicesAsync()
+    {
+        if (_refreshing || _closing) return;
+        _refreshing = true;
+        try
+        {
+            var devices = await _tools.Devices(_lifetime.Token);
+            if (_closing) return;
+            var previous = _devices.Items.Cast<AndroidDevice>().Select(x => x.Label);
+            if (!previous.SequenceEqual(devices.Select(x => x.Label)))
+            {
+                var checkedSerials = _devices.CheckedItems.Cast<AndroidDevice>().Select(x => x.Serial).ToHashSet();
+                var selected = (_devices.SelectedItem as AndroidDevice)?.Serial;
+                _devices.BeginUpdate(); _devices.Items.Clear();
+                foreach (var device in devices)
+                {
+                    var index = _devices.Items.Add(device, checkedSerials.Contains(device.Serial));
+                    if (device.Serial == selected) _devices.SelectedIndex = index;
+                }
+                _devices.EndUpdate();
+            }
+            _status.Text = $"ADB local · {devices.Count(x => x.Ready)} disponibles · {devices.Count(x => !x.Ready)} sin autorización/offline · {_views.Count} visores";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!_closing) { _status.Text = "Error al consultar ADB: " + ex.Message; Log(ex.Message); } }
+        finally { _refreshing = false; }
+    }
+
+    private void OpenSelected()
+    {
+        var selection = _devices.CheckedItems.Cast<AndroidDevice>().ToList();
+        if (selection.Count == 0 && _devices.SelectedItem is AndroidDevice selected) selection.Add(selected);
+        if (selection.Count == 0) { _status.Text = "Selecciona al menos un dispositivo de la lista."; return; }
+        foreach (var device in selection)
+        {
+            if (!device.Ready)
+            {
+                _status.Text = $"{device.Serial}: {device.State}. Autoriza la depuración o revisa la conexión.";
+                Log(_status.Text); continue;
+            }
+            var existing = _views.FirstOrDefault(x => x.Device.Serial == device.Serial);
+            if (existing != null) { _active = existing; continue; }
+            if (_views.Count >= 8) { Log("Límite de 8 visores simultáneos. Cierra una sesión antes de abrir otra."); break; }
+            var quality = _quality.SelectedIndex switch { 1 => (1024, 20), 2 => (2400, 60), _ => (1600, 30) };
+            var view = new DeviceView(device, _tools, new(_readOnly.Checked, _external.Checked, quality.Item1, quality.Item2), Log);
+            view.CloseRequested += async current => await CloseViewAsync(current);
+            _views.Add(view); _active = view;
+            ArrangeViews(); view.Start();
+        }
+        ArrangeViews();
+        if (_views.Count > 0) _sidebar.Visible = false;
+    }
+
+    private async Task CloseViewAsync(DeviceView view)
+    {
+        view.Enabled = false;
+        await view.StopAsync();
+        if (_closing) return;
+        _views.Remove(view); _deck.Controls.Remove(view); view.Dispose();
+        if (_active == view) _active = _views.LastOrDefault();
+        ArrangeViews();
+    }
+
+    private void ArrangeViews()
+    {
+        _deck.SuspendLayout();
+        foreach (var view in _views) view.Visible = false;
+        _deck.Controls.Clear();
+        var mosaic = _mode.SelectedIndex == 1;
+        var visible = mosaic ? _views.ToArray() : _views.Where(v => v == _active).ToArray();
+        _deck.ColumnStyles.Clear(); _deck.RowStyles.Clear();
+        _deck.ColumnCount = mosaic && visible.Length > 1 ? 2 : 1;
+        _deck.RowCount = Math.Max(1, (visible.Length + _deck.ColumnCount - 1) / _deck.ColumnCount);
+        for (var i = 0; i < _deck.ColumnCount; i++) _deck.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / _deck.ColumnCount));
+        for (var i = 0; i < _deck.RowCount; i++) _deck.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / _deck.RowCount));
+        if (_views.Count == 0) _deck.Controls.Add(_empty, 0, 0);
+        for (var i = 0; i < visible.Length; i++)
+        {
+            _deck.Controls.Add(visible[i], i % _deck.ColumnCount, i / _deck.ColumnCount);
+            visible[i].Visible = true;
+        }
+        foreach (var view in _views.Except(visible)) { _deck.Controls.Add(view, 0, 0); view.Visible = false; }
+        foreach (Control tab in _tabs.Controls.Cast<Control>().ToArray()) tab.Dispose();
+        foreach (var view in _views)
+        {
+            var tab = new Button { Text = view.Device.Model + " · " + view.Device.Serial, AutoSize = true, Height = 26, Tag = view, Margin = new Padding(1) };
+            tab.Click += (_, _) => { _active = view; ArrangeViews(); };
+            _tabs.Controls.Add(tab);
+        }
+        _tabs.Visible = _views.Count > 0 && !mosaic;
+        Theme.Apply(_deck); Theme.Apply(_tabs); HighlightTabs();
+        _deck.ResumeLayout(true);
+    }
+
+    private void Log(string message)
+    {
+        if (_closing || IsDisposed || !IsHandleCreated) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(() => Log(message)); } catch (InvalidOperationException) { }
+            return;
+        }
+        if (_diagnostic.TextLength > 50000) _diagnostic.Text = _diagnostic.Text[^25000..];
+        _diagnostic.AppendText($"{DateTime.Now:HH:mm:ss} {message[..Math.Min(message.Length, 3000)]}{Environment.NewLine}");
+    }
+
+    private void ShowDiagnostics()
+    {
+        using var dialog = new Form { Icon = Branding.AppIcon, Text = "Diagnóstico · solo en memoria", Size = new Size(850, 500), StartPosition = FormStartPosition.CenterParent };
+        var copy = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Both, WordWrap = false, Text = _diagnostic.Text };
+        dialog.Controls.Add(copy); Theme.Apply(dialog); dialog.Shown += (_, _) => Theme.Apply(dialog); dialog.ShowDialog(this);
+    }
+
+    private async void OnClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (_closed) return;
+        e.Cancel = true;
+        if (_closing) return;
+        _closing = true; _poll.Stop(); _lifetime.Cancel(); Enabled = false;
+        await Task.WhenAll(_views.Select(v => v.StopAsync()));
+        _closed = true; Close();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _poll.Dispose(); _lifetime.Dispose(); _diagnostic.Dispose(); }
+        base.Dispose(disposing);
+    }
+}

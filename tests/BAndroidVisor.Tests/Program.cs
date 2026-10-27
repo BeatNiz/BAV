@@ -1,0 +1,93 @@
+using BAndroidVisor;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+var count = 0;
+void Check(bool condition, string name)
+{
+    if (!condition) throw new Exception("FAIL: " + name);
+    count++;
+    Console.WriteLine("PASS: " + name);
+}
+var devices = DeviceParser.Parse("""
+* daemon started successfully *
+List of devices attached
+USB001 device product:test model:Pixel_8 device:husky transport_id:1
+192.168.1.10:5555 device model:Galaxy_S23 transport_id:2
+locked unauthorized transport_id:3
+lost offline transport_id:4
+emulator-5554 device product:sdk model:Android_SDK
+
+""");
+Check(devices.Count == 5, "USB, TCP, emulator, unauthorized and offline parsed");
+Check(devices.Count(x => x.Ready) == 3, "Only authorized devices are ready");
+Check(devices.Single(x => x.Serial == "USB001").Model == "Pixel 8", "Model formatting");
+Check(DeviceParser.Parse("List of devices attached\n").Count == 0, "Empty list");
+Check(DeviceParser.Parse("a device\na offline").Single().State == "offline", "Duplicate serial coalesced");
+Check(DeviceParser.Parse("adb: error: cannot connect\nmalformed").Count == 0, "Diagnostic lines ignored");
+
+var tools = new Toolchain(Path.Combine(Path.GetTempPath(), "visor-tools"));
+var serial = "serial with spaces & calc.exe";
+var start = tools.Mirror(serial, "test title", new(true, false), 50000);
+Check(!start.UseShellExecute && start.ArgumentList.Contains("--serial=" + serial), "Untrusted serial stays one argument; no shell");
+Check(start.ArgumentList.Contains("--no-control"), "Read-only disables scrcpy controls");
+Check(start.ArgumentList.Contains("--no-audio") && start.ArgumentList.Contains("--no-clipboard-autosync"), "Privacy defaults");
+Check(!tools.Mirror("a", "b", new(false, true), 50001).ArgumentList.Contains("--no-control"), "Interactive session enabled");
+Check(start.ArgumentList.Contains("--port=50000") && start.ArgumentList.Contains("--force-adb-forward"), "Explicit per-device tunnel");
+using (var first = new PortLease())
+using (var second = new PortLease())
+{
+    Check(first.Port != second.Port, "Simultaneous devices receive different ports");
+    first.ReleaseSocket();
+    using var third = new PortLease();
+    Check(third.Port != first.Port && third.Port != second.Port, "Logical lease persists through launch");
+}
+Check(start.Environment["ADB_SERVER_SOCKET"] == "tcp:localhost:5037", "Explicit local ADB endpoint");
+Check(start.Environment["ADB"] == tools.Adb, "Explicit bundled ADB");
+
+var directory = Path.Combine(Path.GetTempPath(), "BAndroidVisor-test-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(directory);
+try
+{
+    var manifest = new Dictionary<string, string>();
+    foreach (var name in new[] { "adb.exe", "scrcpy.exe", "scrcpy-server", "AdbWinApi.dll", "AdbWinUsbApi.dll" })
+    {
+        var path = Path.Combine(directory, name);
+        File.WriteAllText(path, "test fixture " + name);
+        manifest[name] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+    }
+    File.WriteAllText(Path.Combine(directory, "integrity.json"), JsonSerializer.Serialize(manifest));
+    var fixture = new Toolchain(directory);
+    fixture.Verify(); Check(true, "Valid integrity manifest accepted");
+    var extra = Path.Combine(directory, "unexpected.dll");
+    File.WriteAllText(extra, "unexpected");
+    var extraRejected = false;
+    try { fixture.Verify(); } catch (InvalidDataException) { extraRejected = true; }
+    Check(extraRejected, "Unexpected dependency rejected");
+    File.Delete(extra);
+    File.AppendAllText(Path.Combine(directory, "adb.exe"), "tampered");
+    var rejected = false;
+    try { fixture.Verify(); } catch (InvalidDataException) { rejected = true; }
+    Check(rejected, "Modified executable rejected");
+    manifest.Clear(); manifest["../outside"] = "bad";
+    File.WriteAllText(Path.Combine(directory, "integrity.json"), JsonSerializer.Serialize(manifest));
+    rejected = false;
+    try { fixture.Verify(); } catch (InvalidDataException) { rejected = true; }
+    Check(rejected, "Incomplete manifest rejected");
+}
+finally { Directory.Delete(directory, true); }
+
+var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+var process = new ProcessStartInfo(shell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 30" }) process.ArgumentList.Add(arg);
+var clock = Stopwatch.StartNew();
+var timedOut = false;
+try { await ProcessRunner.Run(process, TimeSpan.FromMilliseconds(200), CancellationToken.None); } catch (TimeoutException) { timedOut = true; }
+Check(timedOut && clock.Elapsed < TimeSpan.FromSeconds(5), "Hung command times out");
+using var cancelled = new CancellationTokenSource();
+cancelled.Cancel();
+var canceled = false;
+try { await ProcessRunner.Run(process, TimeSpan.FromSeconds(30), cancelled.Token); } catch (OperationCanceledException) { canceled = true; }
+Check(canceled, "Cancellation preserved");
+Console.WriteLine($"All {count} checks passed.");

@@ -1,0 +1,84 @@
+# BAV
+
+Visor y controlador de dispositivos Android conectados por ADB, con interfaz Windows en español. C# / WinForms sobre .NET 10; scrcpy 5.0.1 para video e interacción. No requiere Android Studio.
+
+## Ejecutar
+
+El repositorio contiene el código fuente, sin compilados ni dependencias descargadas. Sigue la sección **Compilar** para generar **`dist/OneFile/BAV.exe`**. Este es el único archivo necesario para ejecutar BAV: contiene .NET, ADB, scrcpy y sus bibliotecas. No requiere instalación ni permisos de administrador.
+
+1. Conecta tus Android y activa Depuración USB. Acepta la clave RSA del PC en cada teléfono.
+2. La lista se obtiene de `adb devices -l` cada tres segundos. Marca uno o varios dispositivos en estado `device`.
+3. Pulsa **Abrir**. Cambia entre **Pestañas** y **Mosaico** para interactuar con dos o más pantallas.
+4. Haz clic en una imagen antes de escribir. Atrás, Inicio y Recientes se dirigen al número de serie del panel correspondiente.
+5. Usa **Cerrar** en cada panel para liberar su sesión. Las pestañas ocultas mantienen el streaming; máximo ocho sesiones.
+
+Las conexiones por red ya establecidas mediante `adb pair` / `adb connect` aparecen en la misma lista. La aplicación usa el servidor ADB **local en localhost:5037**. No habilita TCP/IP, no abre puertos de escucha externos y no guarda credenciales de red. Un servidor ADB configurado en otro puerto no está soportado en esta versión.
+
+## Interfaz compacta y temas
+
+- Oscuro es el tema predeterminado. El selector superior permite cambiar a Claro al instante; se aplica a controles, pestañas y diagnóstico. La imagen del Android conserva sus colores.
+- Dispositivos muestra u oculta el panel lateral; este se oculta automáticamente al abrir sesiones para maximizar el área de video.
+- En mosaico se oculta la barra de pestañas redundante. Los controles de cada pantalla usan símbolos con ayudas al pasar el cursor: ← Atrás, ⌂ Inicio, ▣ Recientes, ↗ Separar, × Cerrar.
+- El tema elegido se aplica durante la sesión; al reiniciar se vuelve al oscuro.
+
+## One File y caché
+
+BAV extrae su motor incorporado a `%LOCALAPPDATA%/BAV/runtime/<SHA256>`. La primera ejecución puede tardar más; las siguientes reutilizan la caché. El nombre de la carpeta depende del hash del paquete incorporado. El manifiesto local debe coincidir con el que está dentro del EXE, y todos los archivos se verifican antes de ejecutarse. La extracción se coordina entre instancias y se completa antes de publicar la carpeta definitiva. No se descargan dependencias al ejecutar.
+
+.NET también puede extraer sus bibliotecas nativas a su caché habitual. One File significa **un archivo para distribuir**, no ejecución totalmente en memoria. Los archivos extraídos pueden permanecer al cerrar, pues el servidor ADB se comparte con otras herramientas. Para liberar la caché, cierra BAV y las herramientas ADB antes de eliminar únicamente su carpeta de caché.
+
+## Compilar
+
+Desde PowerShell, en este directorio:
+
+```powershell
+.\scripts\Setup.ps1
+.\scripts\Build.ps1
+```
+
+Setup descarga el SDK .NET 10.0.403 y scrcpy 5.0.1 desde Microsoft/GitHub oficiales, verifica SHA-512 / SHA-256 fijados en el script y los extrae dentro del proyecto. No modifica PATH ni instala componentes a nivel de sistema. Requiere Internet y varios GB libres. Si tienes el SDK indicado, puedes usar `Setup.ps1 -SkipSdk`.
+
+Build ejecuta pruebas y publica un EXE autónomo para **Windows x64** en `dist/OneFile`. Objetivo: Windows 10/11 de 64 bits en versiones compatibles con .NET 10. Windows 7/8, x86 y ARM64 nativo no están incluidos en esta compilación. El motor scrcpy requiere Android 5.0 o superior; algunos fabricantes exigen una opción adicional de depuración para permitir interacción. No se requiere root.
+
+## Compatibilidad y recuperación
+
+- Perfil Equilibrado: H.264, lado máximo 1600 px y 30 fps. Ligero: 1024/20. Detalle: 2400/60. La resolución real y la frecuencia dependen del dispositivo.
+- El audio se desactiva para reducir requisitos y evitar mezclar varias fuentes.
+- La integración usa ventanas Win32 de scrcpy. No es una API de integración garantizada por scrcpy; la compatibilidad depende de SDL, DPI y controlador gráfico. **Separar** mantiene la misma sesión en una ventana independiente; también puedes seleccionar ese modo antes de abrir.
+- Los cambios de perfil, solo lectura y ventana independiente aplican a sesiones nuevas.
+- Si un teléfono se desconecta, su panel muestra la finalización. Reconecta, cierra el panel y vuelve a abrirlo. No hay reintentos infinitos ni reconexión automática.
+- `unauthorized`: desbloquea el teléfono y acepta la clave RSA. `offline`: revisa cable, controlador USB y estado de ADB.
+- No se instala un controlador USB automáticamente. Usa el del fabricante si Windows no reconoce el dispositivo.
+- **Diagnóstico** muestra una instantánea de las últimas líneas en memoria. Ciérralo y ábrelo para actualizar; puedes seleccionar y copiar texto.
+- La aplicación no ejecuta `adb kill-server`. No obstante, ADB puede reiniciar su servidor si el cliente y servidor instalados son incompatibles; conviene usar versiones consistentes con tus otras herramientas.
+- Si el proceso de la aplicación se termina forzosamente desde el Administrador de tareas, podrían quedar procesos scrcpy. Ciérralos manualmente; el cierre normal sí los termina.
+
+## Seguridad y privacidad
+
+- Ejecutables de ubicación explícita; argumentos mediante `ProcessStartInfo.ArgumentList`, sin shell ni concatenación de comandos. Cada visor usa `--serial`; cada acción ADB usa `-s`.
+- Cada sesión reserva un puerto efímero distinto y usa `--force-adb-forward`, evitando competir por el puerto predeterminado cuando arrancan varios dispositivos a la vez.
+- Verificación SHA de las dependencias antes de habilitar los visores; no se usa un scrcpy encontrado arbitrariamente en PATH. Mantén el directorio protegido frente a escrituras de terceros.
+- El manifiesto de caché se contrasta con una copia dentro del EXE. Un atacante capaz de reemplazar el propio EXE o ejecutar código bajo tu cuenta queda fuera de esta protección.
+- Modo **Solo lectura** mediante `--no-control`, con botones de interacción deshabilitados.
+- Portapapeles automático desactivado. **El pegado manual todavía puede enviar texto al Android**. No pegues secretos en equipos que no controles.
+- Se desactiva la aceptación nativa de archivos arrastrados al detectar la ventana. No uses este mecanismo como frontera de seguridad: solo lectura es el modo apropiado para impedir interacción.
+- No se graba video, no se instala un APK permanente, no se almacena diagnóstico en disco y no hay telemetría de esta aplicación. scrcpy transfiere temporalmente su servidor al dispositivo; ADB administra su clave habitual en el perfil de usuario.
+- ADB otorga amplios permisos al PC autorizado. Usa dispositivos propios/autorizados, redes de confianza y revoca la autorización al terminar cuando sea necesario.
+- El EXE generado no tiene firma Authenticode; para distribución pública, añade tu proceso de firma y revisión de dependencias.
+
+## Código y pruebas
+
+- `src/BAndroidVisor/Core.cs`: dispositivos, argumentos, integridad y ejecución con cancelación.
+- `NativeWindow.cs`: integración y tamaño de ventanas Win32.
+- `DeviceView.cs`: ciclo de vida de una sesión.
+- `MainForm.cs`: lista ADB, pestañas, mosaico y diagnóstico.
+- `tests/BAndroidVisor.Tests`: pruebas locales sin paquetes de terceros; analizador ADB, selección explícita, opciones de privacidad, integridad, timeout y cancelación.
+
+Antes de distribuir, prueba con dos Android reales: teclado/touch en cada panel, cambio de pestañas, mosaico, rotación, monitores con DPI distinto, desconexión, cierre durante conexión y modo solo lectura. Las pruebas automatizadas de lógica no certifican hardware ni controladores.
+
+## Fuentes
+
+- Motor y requisitos: https://github.com/Genymobile/scrcpy
+- Binarios y hashes de la versión: https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1
+- ADB: https://developer.android.com/tools/adb
+- .NET: https://dotnet.microsoft.com/platform/support/policy/dotnet-core

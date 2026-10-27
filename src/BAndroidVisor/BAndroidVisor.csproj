@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>BAV</AssemblyName>
+    <Product>BAV</Product>
+    <Title>BAV</Title>
+    <Description>Visor y controlador de dispositivos Android por ADB</Description>
+    <ApplicationIcon>Assets/BAV.ico</ApplicationIcon>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.2.0</Version>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+  <ItemGroup><EmbeddedResource Include="Assets/BAV.ico" LogicalName="BAV.ico" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="../../work/tools.zip" LogicalName="BAV.tools.zip" /></ItemGroup>
+</Project>

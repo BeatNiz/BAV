@@ -1,0 +1,16 @@
+.sdk/
+.downloads/
+bin/
+obj/
+dist/
+tools/scrcpy/
+*.user
+work/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.nupkg
+.vs/
+.env
+.env.*
