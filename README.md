@@ -18,6 +18,7 @@ Las conexiones por red ya establecidas mediante `adb pair` / `adb connect` apare
 
 - Oscuro es el tema predeterminado. El selector superior permite cambiar a Claro al instante; se aplica a controles, pestañas y diagnóstico. La imagen del Android conserva sus colores.
 - Dispositivos muestra u oculta el panel lateral; este se oculta automáticamente al abrir sesiones para maximizar el área de video.
+- En **Mosaico**, arrastra la separación entre pantallas para repartir sus anchos; con más de dos dispositivos también puedes ajustar la altura de las filas. **Mosaico vertical** apila las pantallas y permite repartir su altura, incluso con solo dos dispositivos. Un doble clic en el separador iguala sus dos lados. Las proporciones se conservan al redimensionar la ventana o cambiar a pestañas durante la sesión (para la misma cantidad de visores y distribución).
 - En mosaico se oculta la barra de pestañas redundante. Los controles de cada pantalla usan símbolos con ayudas al pasar el cursor: ← Atrás, ⌂ Inicio, ▣ Recientes, ↗ Separar, × Cerrar.
 - El tema elegido se aplica durante la sesión; al reiniciar se vuelve al oscuro.
 

@@ -21,6 +21,7 @@ internal static class Theme
             button.BackColor = Dark ? Color.FromArgb(40, 44, 53) : Color.FromArgb(226, 230, 236);
         }
         if (control is TextBoxBase text) text.BorderStyle = BorderStyle.None;
+        if (control is MosaicSplit) control.Invalidate();
         if (control is ThemedBorderPanel) control.Invalidate();
         if (control is ThemedComboBox) control.Invalidate();
         if (control is Form form && form.IsHandleCreated)

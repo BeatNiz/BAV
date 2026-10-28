@@ -20,6 +20,7 @@ internal sealed class DeviceView : Panel
     private nint _window;
     private long _originalStyle;
     private bool _embedded;
+    private Form? _owner;
     private readonly TaskCompletionSource _videoReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public AndroidDevice Device { get; }
     public event Action<DeviceView>? CloseRequested;
@@ -62,6 +63,7 @@ internal sealed class DeviceView : Panel
         header.Controls.Add(close);
         _screen.Controls.Add(_message);
         Controls.Add(_screen); Controls.Add(header);
+        LocationChanged += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };
         _screen.Resize += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };
         _screen.VisibleChanged += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };
         _fitTimer.Tick += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };
@@ -107,7 +109,8 @@ internal sealed class DeviceView : Panel
                 {
                     _originalStyle = NativeWindow.Embed(_window, _screen);
                     _embedded = true; _message.Visible = false; _popout.Enabled = true;
-                    if (FindForm() is Form owner) { owner.LocationChanged += OwnerMoved; owner.SizeChanged += OwnerMoved; }
+                    _owner = FindForm();
+                    if (_owner != null) { _owner.LocationChanged += OwnerMoved; _owner.SizeChanged += OwnerMoved; }
                 }
                 catch (Exception ex)
                 {
@@ -187,7 +190,7 @@ internal sealed class DeviceView : Panel
     {
         if (disposing)
         {
-            if (FindForm() is Form owner) { owner.LocationChanged -= OwnerMoved; owner.SizeChanged -= OwnerMoved; }
+            if (_owner != null) { _owner.LocationChanged -= OwnerMoved; _owner.SizeChanged -= OwnerMoved; _owner = null; }
             _tips.Dispose(); _fitTimer.Dispose(); _lifetime.Cancel(); _lifetime.Dispose();
         }
         base.Dispose(disposing);

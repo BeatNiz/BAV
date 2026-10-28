@@ -90,4 +90,5 @@ cancelled.Cancel();
 var canceled = false;
 try { await ProcessRunner.Run(process, TimeSpan.FromSeconds(30), cancelled.Token); } catch (OperationCanceledException) { canceled = true; }
 Check(canceled, "Cancellation preserved");
+MosaicSplitChecks.Run(Check);
 Console.WriteLine($"All {count} checks passed.");

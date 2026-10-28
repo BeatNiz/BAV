@@ -13,12 +13,13 @@ internal sealed class MainForm : Form
     private readonly ThemedComboBox _quality = new() { Width = 270, AccessibleName = "Calidad de imagen" };
     private readonly ThemedComboBox _mode = new() { Width = 210, AccessibleName = "Vista" };
     private readonly FlowLayoutPanel _tabs = new() { Dock = DockStyle.Top, Height = 34, AutoScroll = true, WrapContents = false, Visible = false };
-    private readonly TableLayoutPanel _deck = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(20, 23, 29) };
+    private readonly Panel _deck = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(20, 23, 29) };
     private readonly Label _empty = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.LightGray, Text = "BAV\n\nSelecciona uno o varios dispositivos ADB y pulsa Abrir seleccionados.\n\nUsa Pestañas o Mosaico para organizar los visores." };
     private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 2, 0, 0), Text = "Verificando dependencias…" };
     private readonly TextBox _diagnostic = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, WordWrap = false };
     private readonly List<DeviceView> _views = [];
     private DeviceView? _active;
+    private readonly Dictionary<string, double> _splitRatios = [];
     private bool _refreshing, _closing, _closed;
     private readonly Panel _sidebar = new() { Dock = DockStyle.Left, Width = 252, Padding = new Padding(6) };
     private readonly ThemedComboBox _theme = new() { Width = 95, AccessibleName = "Tema" };
@@ -31,7 +32,7 @@ internal sealed class MainForm : Form
         Font = new Font("Segoe UI", 9);
         _open.Height = 30; _open.Text = "Abrir";
         _refresh.Height = 28; _refresh.Text = "Actualizar ADB";
-        _quality.Width = 230; _mode.Width = 155;
+        _quality.Width = 230; _mode.Width = 160;
         var options = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 134, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         options.Controls.Add(_readOnly); options.Controls.Add(_external);
         _quality.Items.AddRange(["Equilibrado · 1600 / 30 fps", "Ligero · 1024 / 20 fps", "Detalle · 2400 / 60 fps"]); _quality.SelectedIndex = 0;
@@ -44,12 +45,12 @@ internal sealed class MainForm : Form
         var devicesButton = new Button { Text = "Dispositivos", AutoSize = true, Height = 26 };
         devicesButton.Click += (_, _) => _sidebar.Visible = !_sidebar.Visible;
         toolbar.Controls.Add(devicesButton);
-        _mode.Items.AddRange(["Pestañas", "Mosaico"]); _mode.SelectedIndex = 0; toolbar.Controls.Add(_mode);
+        _mode.Items.AddRange(["Pestañas", "Mosaico", "Mosaico vertical"]); _mode.SelectedIndex = 0; toolbar.Controls.Add(_mode);
         _theme.Items.AddRange(["Oscuro", "Claro"]); _theme.SelectedIndex = 0; toolbar.Controls.Add(_theme);
         var diagnostics = new Button { Text = "Diagnóstico", AutoSize = true, Height = 26 };
         diagnostics.Click += (_, _) => ShowDiagnostics(); toolbar.Controls.Add(diagnostics);
         var help = new Button { Text = "Ayuda", AutoSize = true, Height = 26 };
-        help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. Los controles de cada panel se dirigen solo a ese Android.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ↗ Separar · × Cerrar\n\nEl modo Solo lectura desactiva la interacción. Audio y portapapeles automático están desactivados; pegar manualmente sí puede transferir texto.\n\nLas pestañas ocultas mantienen su conexión. Si te desconectas, cierra y abre la sesión.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. Los controles de cada panel se dirigen solo a ese Android.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ↗ Separar · × Cerrar\n\nEl modo Solo lectura desactiva la interacción. Audio y portapapeles automático están desactivados; pegar manualmente sí puede transferir texto.\n\nEn mosaico, arrastra los separadores para repartir el espacio. Mosaico vertical apila las pantallas. Doble clic en un separador reparte a partes iguales.\n\nLas pestañas ocultas mantienen su conexión. Si te desconectas, cierra y abre la sesión.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
         toolbar.Controls.Add(help);
         var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(2) };
         content.Controls.Add(_deck); content.Controls.Add(_tabs);
@@ -163,22 +164,39 @@ internal sealed class MainForm : Form
     private void ArrangeViews()
     {
         _deck.SuspendLayout();
-        foreach (var view in _views) view.Visible = false;
-        _deck.Controls.Clear();
-        var mosaic = _mode.SelectedIndex == 1;
-        var visible = mosaic ? _views.ToArray() : _views.Where(v => v == _active).ToArray();
-        _deck.ColumnStyles.Clear(); _deck.RowStyles.Clear();
-        _deck.ColumnCount = mosaic && visible.Length > 1 ? 2 : 1;
-        _deck.RowCount = Math.Max(1, (visible.Length + _deck.ColumnCount - 1) / _deck.ColumnCount);
-        for (var i = 0; i < _deck.ColumnCount; i++) _deck.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / _deck.ColumnCount));
-        for (var i = 0; i < _deck.RowCount; i++) _deck.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / _deck.RowCount));
-        if (_views.Count == 0) _deck.Controls.Add(_empty, 0, 0);
-        for (var i = 0; i < visible.Length; i++)
+        // Detach sessions before disposing the old layout: changing the view must
+        // never dispose a DeviceView or restart its scrcpy process.
+        foreach (var view in _views)
         {
-            _deck.Controls.Add(visible[i], i % _deck.ColumnCount, i / _deck.ColumnCount);
-            visible[i].Visible = true;
+            view.Visible = false;
+            view.Parent?.Controls.Remove(view);
         }
-        foreach (var view in _views.Except(visible)) { _deck.Controls.Add(view, 0, 0); view.Visible = false; }
+        _empty.Parent?.Controls.Remove(_empty);
+        foreach (Control old in _deck.Controls.Cast<Control>().ToArray()) old.Dispose();
+        var mosaic = _mode.SelectedIndex > 0;
+        if (_views.Count == 0) _deck.Controls.Add(_empty);
+        else if (!mosaic)
+        {
+            if (_active != null) { _deck.Controls.Add(_active); _active.Visible = true; }
+        }
+        else
+        {
+            var vertical = _mode.SelectedIndex == 2;
+            var rows = new List<Control>();
+            var prefix = $"{_views.Count}:{vertical}";
+            for (var i = 0; i < _views.Count; i += vertical ? 1 : 2)
+            {
+                Control row = _views[i];
+                if (!vertical && i + 1 < _views.Count)
+                    row = Split(row, _views[i + 1], Orientation.Vertical, $"{prefix}:column:{i}");
+                rows.Add(row);
+            }
+            Control root = rows[^1];
+            for (var i = rows.Count - 2; i >= 0; i--)
+                root = Split(rows[i], root, Orientation.Horizontal, $"{prefix}:row:{i}", 1.0 / (rows.Count - i));
+            _deck.Controls.Add(root);
+            foreach (var view in _views) view.Visible = true;
+        }
         foreach (Control tab in _tabs.Controls.Cast<Control>().ToArray()) tab.Dispose();
         foreach (var view in _views)
         {
@@ -189,6 +207,15 @@ internal sealed class MainForm : Form
         _tabs.Visible = _views.Count > 0 && !mosaic;
         Theme.Apply(_deck); Theme.Apply(_tabs); HighlightTabs();
         _deck.ResumeLayout(true);
+    }
+
+    private Control Split(Control first, Control second, Orientation orientation, string key, double initial = 0.5)
+    {
+        var split = new MosaicSplit(orientation, _splitRatios.GetValueOrDefault(key, initial),
+            ratio => _splitRatios[key] = ratio);
+        split.Panel1.Controls.Add(first);
+        split.Panel2.Controls.Add(second);
+        return split;
     }
 
     private void Log(string message)
@@ -222,7 +249,11 @@ internal sealed class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _poll.Dispose(); _lifetime.Dispose(); _diagnostic.Dispose(); }
+        if (disposing)
+        {
+            foreach (var view in _views) if (!view.IsDisposed) view.Dispose();
+            _empty.Dispose(); _poll.Dispose(); _lifetime.Dispose(); _diagnostic.Dispose();
+        }
         base.Dispose(disposing);
     }
 }
