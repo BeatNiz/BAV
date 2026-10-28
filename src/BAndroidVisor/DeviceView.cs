@@ -33,7 +33,7 @@ internal sealed class DeviceView : Panel
         var header = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, AutoScroll = true, WrapContents = false };
         var titleLabel = new Label { Text = device.Model + (options.ReadOnly ? " · Lectura" : ""), AutoEllipsis = true, Width = 140, Height = 26, TextAlign = ContentAlignment.MiddleLeft };
         _tips.SetToolTip(titleLabel, device.Serial); header.Controls.Add(titleLabel);
-        foreach (var item in new[] { ("←", "4", "Atrás"), ("⌂", "3", "Inicio"), ("▣", "187", "Recientes") })
+        foreach (var item in new[] { ("←", "4", "Atrás"), ("⌂", "3", "Inicio"), ("▣", "187", "Recientes"), ("☀", "224", "Despertar pantalla") })
         {
             var button = new Button { Text = item.Item1, AccessibleName = item.Item3, Width = 32, Height = 26, Margin = new Padding(1), Enabled = !options.ReadOnly };
             _tips.SetToolTip(button, item.Item3);
@@ -44,6 +44,14 @@ internal sealed class DeviceView : Panel
                 {
                     var result = await ProcessRunner.Run(_tools.CreateStartInfo(_tools.Adb, ["-s", Device.Serial, "shell", "input", "keyevent", item.Item2]), TimeSpan.FromSeconds(4), _lifetime.Token);
                     if (result.ExitCode != 0) _log("No se pudo enviar la tecla: " + result.Error);
+                    else if (item.Item2 == "224")
+                    {
+                        // Android dismisses only non-secure keyguards. PIN/password
+                        // protection stays under Android's control. WAKEUP never toggles off.
+                        var unlock = await ProcessRunner.Run(_tools.CreateStartInfo(_tools.Adb,
+                            ["-s", Device.Serial, "shell", "wm", "dismiss-keyguard"]), TimeSpan.FromSeconds(4), _lifetime.Token);
+                        if (unlock.ExitCode != 0) _log("Android mantiene el bloqueo; desbloquea en el visor: " + unlock.Error);
+                    }
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { _log(ex.Message); }

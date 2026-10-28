@@ -89,3 +89,11 @@ Antes de distribuir, prueba con dos Android reales: teclado/touch en cada panel,
 El mosaico guarda las proporciones de ancho y alto por número de serie ADB en `%LOCALAPPDATA%\BAV\layout.json`. Se recuperan al reabrir sesiones, cambiar pestañas y reiniciar BAV, aunque cambie el orden de los dispositivos. Los tamaños se adaptan al espacio disponible; en una misma fila, los paneles comparten altura. Doble clic en el separador restablece el reparto por mitades. Las preferencias dañadas se ignoran.
 
 Se corrigió el arranque de sesiones ocultas en pestañas: conservan su vínculo con la ventana principal durante la integración del motor.
+
+### Despertar pantalla (1.3.2)
+
+Cada visor incluye **☀ Despertar**: envía WAKEUP al dispositivo seleccionado y solicita a Android retirar el bloqueo sin credenciales. No apaga una pantalla ya encendida ni evita PIN o contraseña. Está deshabilitado en solo lectura. El clic izquierdo sobre el video sigue siendo un toque normal; scrcpy permite despertar con clic derecho cuando la pantalla está apagada.
+
+El separador del mosaico mantiene una zona de arrastre de 8 píxeles y muestra una línea gris fina, sin resaltar en azul por el foco de los controles interiores.
+
+Verificado con suspensión mediante KEYCODE_SLEEP: Samsung SM-A165M recupera la imagen con un clic en Despertar en pestañas. Lenovo TB336FU pasa a Awake desde el botón en mosaico, pero Android informa keyguard secure=true y mantiene la imagen protegida: requiere desbloqueo en el dispositivo. No se alteran las opciones de seguridad.

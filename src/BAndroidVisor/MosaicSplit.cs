@@ -71,7 +71,14 @@ internal sealed class MosaicSplit : SplitContainer
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        using var brush = new SolidBrush(ContainsFocus ? Theme.Accent : Theme.Border);
-        e.Graphics.FillRectangle(brush, SplitterRectangle);
+        var bounds = SplitterRectangle;
+        using var background = new SolidBrush(Theme.Surface);
+        e.Graphics.FillRectangle(background, bounds);
+        // Keep the generous hit area, but paint only a subtle central line.
+        using var pen = new Pen(Theme.Border, Math.Max(1, DeviceDpi / 96));
+        if (Orientation == Orientation.Vertical)
+            e.Graphics.DrawLine(pen, bounds.Left + bounds.Width / 2, bounds.Top, bounds.Left + bounds.Width / 2, bounds.Bottom);
+        else
+            e.Graphics.DrawLine(pen, bounds.Left, bounds.Top + bounds.Height / 2, bounds.Right, bounds.Top + bounds.Height / 2);
     }
 }
