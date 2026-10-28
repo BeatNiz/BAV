@@ -91,4 +91,23 @@ var canceled = false;
 try { await ProcessRunner.Run(process, TimeSpan.FromSeconds(30), cancelled.Token); } catch (OperationCanceledException) { canceled = true; }
 Check(canceled, "Cancellation preserved");
 MosaicSplitChecks.Run(Check);
+var layoutPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+try
+{
+    string[][] a = [["Lenovo"]], b = [["Samsung"]];
+    var layout = new DeviceLayoutStore(layoutPath);
+    layout.Resize(a, b, true, .7);
+    layout.Resize(a, b, false, .4);
+    layout.Save();
+    layout = new DeviceLayoutStore(layoutPath);
+    Check(Math.Abs(layout.Ratio(a,b,true)-.7)<.00001, "Device widths survive restart");
+    Check(Math.Abs(layout.Ratio(b,a,true)-.3)<.00001, "Widths follow serial, not tab order");
+    Check(Math.Abs(layout.Ratio(a,b,false)-.4)<.00001, "Device heights saved independently");
+    string[][] c = [["Third"]];
+    layout.Resize(a,c,true,.6);
+    Check(Math.Abs(layout.Ratio(a,b,false)-.4)<.00001, "Changing neighbors preserves height");
+    File.WriteAllText(layoutPath, "{broken");
+    Check(new DeviceLayoutStore(layoutPath).Ratio(a,b,true)==.5, "Corrupt preferences safely use defaults");
+}
+finally { File.Delete(layoutPath); }
 Console.WriteLine($"All {count} checks passed.");

@@ -124,7 +124,7 @@ internal sealed class DeviceView : Panel
         catch (Exception ex)
         {
             _message.Text = ex.Message + " Cierra este visor y vuelve a abrirlo para reintentar.";
-            _log($"[{Device.Serial}] {ex.Message}");
+            _log($"[{Device.Serial}] {ex}");
             await StopProcessAsync();
         }
     }

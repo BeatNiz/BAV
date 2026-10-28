@@ -83,3 +83,9 @@ Antes de distribuir, prueba con dos Android reales: teclado/touch en cada panel,
 - Binarios y hashes de la versión: https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1
 - ADB: https://developer.android.com/tools/adb
 - .NET: https://dotnet.microsoft.com/platform/support/policy/dotnet-core
+
+### Tamaños por dispositivo (1.3.1)
+
+El mosaico guarda las proporciones de ancho y alto por número de serie ADB en `%LOCALAPPDATA%\BAV\layout.json`. Se recuperan al reabrir sesiones, cambiar pestañas y reiniciar BAV, aunque cambie el orden de los dispositivos. Los tamaños se adaptan al espacio disponible; en una misma fila, los paneles comparten altura. Doble clic en el separador restablece el reparto por mitades. Las preferencias dañadas se ignoran.
+
+Se corrigió el arranque de sesiones ocultas en pestañas: conservan su vínculo con la ventana principal durante la integración del motor.

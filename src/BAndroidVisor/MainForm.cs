@@ -19,7 +19,8 @@ internal sealed class MainForm : Form
     private readonly TextBox _diagnostic = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, WordWrap = false };
     private readonly List<DeviceView> _views = [];
     private DeviceView? _active;
-    private readonly Dictionary<string, double> _splitRatios = [];
+    private readonly Panel _parking = new() { Visible = false };
+    private readonly DeviceLayoutStore _layout = new();
     private bool _refreshing, _closing, _closed;
     private readonly Panel _sidebar = new() { Dock = DockStyle.Left, Width = 252, Padding = new Padding(6) };
     private readonly ThemedComboBox _theme = new() { Width = 95, AccessibleName = "Tema" };
@@ -50,11 +51,11 @@ internal sealed class MainForm : Form
         var diagnostics = new Button { Text = "Diagnóstico", AutoSize = true, Height = 26 };
         diagnostics.Click += (_, _) => ShowDiagnostics(); toolbar.Controls.Add(diagnostics);
         var help = new Button { Text = "Ayuda", AutoSize = true, Height = 26 };
-        help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. Los controles de cada panel se dirigen solo a ese Android.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ↗ Separar · × Cerrar\n\nEl modo Solo lectura desactiva la interacción. Audio y portapapeles automático están desactivados; pegar manualmente sí puede transferir texto.\n\nEn mosaico, arrastra los separadores para repartir el espacio. Mosaico vertical apila las pantallas. Doble clic en un separador reparte a partes iguales.\n\nLas pestañas ocultas mantienen su conexión. Si te desconectas, cierra y abre la sesión.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. Los controles de cada panel se dirigen solo a ese Android.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ↗ Separar · × Cerrar\n\nEl modo Solo lectura desactiva la interacción. Audio y portapapeles automático están desactivados; pegar manualmente sí puede transferir texto.\n\nEn mosaico, arrastra los separadores para repartir el espacio. Mosaico vertical apila las pantallas. Doble clic en un separador reparte a partes iguales. Se recuerdan las proporciones de ancho y alto por dispositivo, incluso al reiniciar BAV.\n\nLas pestañas ocultas mantienen su conexión. Si te desconectas, cierra y abre la sesión.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
         toolbar.Controls.Add(help);
         var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(2) };
         content.Controls.Add(_deck); content.Controls.Add(_tabs);
-        Controls.Add(content); Controls.Add(_sidebar); Controls.Add(toolbar); Controls.Add(_status);
+        Controls.Add(_parking); Controls.Add(content); Controls.Add(_sidebar); Controls.Add(toolbar); Controls.Add(_status);
         _deck.Tag = "video"; _empty.Tag = "video"; _deck.Controls.Add(_empty);
         _theme.SelectedIndexChanged += (_, _) => ApplyTheme();
         _mode.SelectedIndexChanged += (_, _) => ArrangeViews();
@@ -169,7 +170,7 @@ internal sealed class MainForm : Form
         foreach (var view in _views)
         {
             view.Visible = false;
-            view.Parent?.Controls.Remove(view);
+            _parking.Controls.Add(view);
         }
         _empty.Parent?.Controls.Remove(_empty);
         foreach (Control old in _deck.Controls.Cast<Control>().ToArray()) old.Dispose();
@@ -183,17 +184,18 @@ internal sealed class MainForm : Form
         {
             var vertical = _mode.SelectedIndex == 2;
             var rows = new List<Control>();
-            var prefix = $"{_views.Count}:{vertical}";
+            var groups = new List<string[]>();
             for (var i = 0; i < _views.Count; i += vertical ? 1 : 2)
             {
                 Control row = _views[i];
                 if (!vertical && i + 1 < _views.Count)
-                    row = Split(row, _views[i + 1], Orientation.Vertical, $"{prefix}:column:{i}");
+                    row = Split(row, _views[i + 1], Orientation.Vertical, [[_views[i].Device.Serial]], [[_views[i + 1].Device.Serial]]);
                 rows.Add(row);
+                groups.Add(_views.Skip(i).Take(vertical ? 1 : 2).Select(v => v.Device.Serial).ToArray());
             }
             Control root = rows[^1];
             for (var i = rows.Count - 2; i >= 0; i--)
-                root = Split(rows[i], root, Orientation.Horizontal, $"{prefix}:row:{i}", 1.0 / (rows.Count - i));
+                root = Split(rows[i], root, Orientation.Horizontal, [groups[i]], groups.Skip(i + 1).ToArray());
             _deck.Controls.Add(root);
             foreach (var view in _views) view.Visible = true;
         }
@@ -209,10 +211,12 @@ internal sealed class MainForm : Form
         _deck.ResumeLayout(true);
     }
 
-    private Control Split(Control first, Control second, Orientation orientation, string key, double initial = 0.5)
+    private Control Split(Control first, Control second, Orientation orientation, string[][] firstDevices, string[][] secondDevices)
     {
-        var split = new MosaicSplit(orientation, _splitRatios.GetValueOrDefault(key, initial),
-            ratio => _splitRatios[key] = ratio);
+        var horizontalSpace = orientation == Orientation.Vertical;
+        var split = new MosaicSplit(orientation, _layout.Ratio(firstDevices, secondDevices, horizontalSpace),
+            ratio => { _layout.Resize(firstDevices, secondDevices, horizontalSpace, ratio);
+                try { _layout.Save(); } catch (Exception ex) { Log("No se pudo guardar el tamaño: " + ex.Message); } });
         split.Panel1.Controls.Add(first);
         split.Panel2.Controls.Add(second);
         return split;
