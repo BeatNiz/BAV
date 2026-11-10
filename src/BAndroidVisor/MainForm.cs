@@ -9,6 +9,7 @@ internal sealed class MainForm : Form
     private readonly Button _open = new() { Text = "Abrir seleccionados", Dock = DockStyle.Top, Height = 42, Enabled = false };
     private readonly Button _refresh = new() { Text = "Actualizar dispositivos", Dock = DockStyle.Top, Height = 35, Enabled = false };
     private readonly CheckBox _readOnly = new() { Text = "Solo lectura", AutoSize = true };
+    private readonly CheckBox _clipboard = new() { Text = "Copiar y pegar texto (PC ↔ Android)", AutoSize = true, Checked = true };
     private readonly CheckBox _external = new() { Text = "Ventanas independientes", AutoSize = true };
     private readonly ThemedComboBox _quality = new() { Width = 270, AccessibleName = "Calidad de imagen" };
     private readonly ThemedComboBox _mode = new() { Width = 210, AccessibleName = "Vista" };
@@ -34,8 +35,9 @@ internal sealed class MainForm : Form
         _open.Height = 30; _open.Text = "Abrir";
         _refresh.Height = 28; _refresh.Text = "Actualizar ADB";
         _quality.Width = 230; _mode.Width = 160;
-        var options = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 134, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-        options.Controls.Add(_readOnly); options.Controls.Add(_external);
+        var options = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 158, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        options.Controls.Add(_readOnly); options.Controls.Add(_external); options.Controls.Add(_clipboard);
+        _readOnly.CheckedChanged += (_, _) => _clipboard.Enabled = !_readOnly.Checked;
         _quality.Items.AddRange(["Equilibrado · 1600 / 30 fps", "Ligero · 1024 / 20 fps", "Detalle · 2400 / 60 fps"]); _quality.SelectedIndex = 0;
         options.Controls.Add(_quality);
         options.Controls.Add(new Label { Text = "Opciones para sesiones nuevas.\nAutoriza la depuración en cada Android.", AutoSize = true });
@@ -51,7 +53,7 @@ internal sealed class MainForm : Form
         var diagnostics = new Button { Text = "Diagnóstico", AutoSize = true, Height = 26 };
         diagnostics.Click += (_, _) => ShowDiagnostics(); toolbar.Controls.Add(diagnostics);
         var help = new Button { Text = "Ayuda", AutoSize = true, Height = 26 };
-        help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. Los controles de cada panel se dirigen solo a ese Android.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ☀ Despertar · ↗ Separar · × Cerrar\n\nPulsa ☀ para despertar la pantalla y retirar un bloqueo sin clave. Si tiene PIN o contraseña, Android lo seguirá solicitando. El clic derecho sobre la pantalla también puede despertarla; el izquierdo es un toque normal.\n\nEl modo Solo lectura desactiva la interacción. Audio y portapapeles automático están desactivados; pegar manualmente sí puede transferir texto.\n\nEn mosaico, arrastra los separadores para repartir el espacio. Mosaico vertical apila las pantallas. Doble clic en un separador reparte a partes iguales. Se recuerdan las proporciones de ancho y alto por dispositivo, incluso al reiniciar BAV.\n\nLas pestañas ocultas mantienen su conexión. Si te desconectas, cierra y abre la sesión.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. Los controles de cada panel se dirigen solo a ese Android.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ☀ Despertar · ↗ Separar · × Cerrar\n\nPulsa ☀ para despertar la pantalla y retirar un bloqueo sin clave. Si tiene PIN o contraseña, Android lo seguirá solicitando. El clic derecho sobre la pantalla también puede despertarla; el izquierdo es un toque normal.\n\nEl modo Solo lectura desactiva la interacción. Audio desactivado. Copia texto en Windows, haz clic en un campo del Android y pulsa Ctrl+V. Copiar texto en Android también actualiza el portapapeles de la PC. Puedes desactivar Copiar y pegar texto antes de abrir una sesión; Alt+V permite pegar manualmente.\n\nEn mosaico, arrastra los separadores para repartir el espacio. Mosaico vertical apila las pantallas. Doble clic en un separador reparte a partes iguales. Se recuerdan las proporciones de ancho y alto por dispositivo, incluso al reiniciar BAV.\n\nLas pestañas ocultas mantienen su conexión. Si te desconectas, cierra y abre la sesión.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
         toolbar.Controls.Add(help);
         var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(2) };
         content.Controls.Add(_deck); content.Controls.Add(_tabs);
@@ -143,7 +145,7 @@ internal sealed class MainForm : Form
             if (existing != null) { _active = existing; continue; }
             if (_views.Count >= 8) { Log("Límite de 8 visores simultáneos. Cierra una sesión antes de abrir otra."); break; }
             var quality = _quality.SelectedIndex switch { 1 => (1024, 20), 2 => (2400, 60), _ => (1600, 30) };
-            var view = new DeviceView(device, _tools, new(_readOnly.Checked, _external.Checked, quality.Item1, quality.Item2), Log);
+            var view = new DeviceView(device, _tools, new(_readOnly.Checked, _external.Checked, quality.Item1, quality.Item2, _clipboard.Checked), Log);
             view.CloseRequested += async current => await CloseViewAsync(current);
             _views.Add(view); _active = view;
             ArrangeViews(); view.Start();

@@ -32,9 +32,11 @@ var serial = "serial with spaces & calc.exe";
 var start = tools.Mirror(serial, "test title", new(true, false), 50000);
 Check(!start.UseShellExecute && start.ArgumentList.Contains("--serial=" + serial), "Untrusted serial stays one argument; no shell");
 Check(start.ArgumentList.Contains("--no-control"), "Read-only disables scrcpy controls");
-Check(start.ArgumentList.Contains("--no-audio") && start.ArgumentList.Contains("--no-clipboard-autosync"), "Privacy defaults");
+Check(start.ArgumentList.Contains("--no-audio") && start.ArgumentList.Contains("--no-clipboard-autosync"), "Read-only disables clipboard sync");
 Check(!tools.Mirror("a", "b", new(false, true), 50001).ArgumentList.Contains("--no-control"), "Interactive session enabled");
 Check(start.ArgumentList.Contains("--port=50000") && start.ArgumentList.Contains("--force-adb-forward"), "Explicit per-device tunnel");
+Check(!tools.Mirror("a", "b", new(false, false), 50001).ArgumentList.Contains("--no-clipboard-autosync"), "Ctrl+V sync enabled in interactive sessions");
+Check(tools.Mirror("a", "b", new(false, false, ClipboardSync: false), 50001).ArgumentList.Contains("--no-clipboard-autosync"), "Clipboard opt-out honored");
 using (var first = new PortLease())
 using (var second = new PortLease())
 {

@@ -61,7 +61,7 @@ Build ejecuta pruebas y publica un EXE autónomo para **Windows x64** en `dist/O
 - Verificación SHA de las dependencias antes de habilitar los visores; no se usa un scrcpy encontrado arbitrariamente en PATH. Mantén el directorio protegido frente a escrituras de terceros.
 - El manifiesto de caché se contrasta con una copia dentro del EXE. Un atacante capaz de reemplazar el propio EXE o ejecutar código bajo tu cuenta queda fuera de esta protección.
 - Modo **Solo lectura** mediante `--no-control`, con botones de interacción deshabilitados.
-- Portapapeles automático desactivado. **El pegado manual todavía puede enviar texto al Android**. No pegues secretos en equipos que no controles.
+- Portapapeles de texto sincronizado en sesiones interactivas; se puede desactivar con **Copiar y pegar texto (PC ↔ Android)** antes de abrir una sesión. En solo lectura permanece desactivado. **El pegado manual todavía puede enviar texto al Android**. No pegues secretos en equipos que no controles.
 - Se desactiva la aceptación nativa de archivos arrastrados al detectar la ventana. No uses este mecanismo como frontera de seguridad: solo lectura es el modo apropiado para impedir interacción.
 - No se graba video, no se instala un APK permanente, no se almacena diagnóstico en disco y no hay telemetría de esta aplicación. scrcpy transfiere temporalmente su servidor al dispositivo; ADB administra su clave habitual en el perfil de usuario.
 - ADB otorga amplios permisos al PC autorizado. Usa dispositivos propios/autorizados, redes de confianza y revoca la autorización al terminar cuando sea necesario.
@@ -97,3 +97,7 @@ Cada visor incluye **☀ Despertar**: envía WAKEUP al dispositivo seleccionado 
 El separador del mosaico mantiene una zona de arrastre de 8 píxeles y muestra una línea gris fina, sin resaltar en azul por el foco de los controles interiores.
 
 Verificado con suspensión mediante KEYCODE_SLEEP: Samsung SM-A165M recupera la imagen con un clic en Despertar en pestañas. Lenovo TB336FU pasa a Awake desde el botón en mosaico, pero Android informa keyguard secure=true y mantiene la imagen protegida: requiere desbloqueo en el dispositivo. No se alteran las opciones de seguridad.
+
+### Copiar y pegar texto (1.3.3)
+
+Copia texto en Windows, haz clic en un campo editable del dispositivo y pulsa Ctrl+V. La opción **Copiar y pegar texto (PC ↔ Android)** viene activada para sesiones nuevas y sincroniza también el texto copiado desde Android hacia Windows. Para evitarlo, desmarca la opción antes de abrir la sesión y usa Alt+V para pegar manualmente. Solo se sincroniza texto; esto no transfiere archivos o imágenes.

@@ -30,7 +30,7 @@ public static class DeviceParser
     private static bool IsState(string state) => state is "device" or "offline" or "unauthorized" or "recovery" or "sideload" or "bootloader" or "no";
 }
 
-public sealed record ViewOptions(bool ReadOnly, bool External, int MaxSize = 1600, int Fps = 30);
+public sealed record ViewOptions(bool ReadOnly, bool External, int MaxSize = 1600, int Fps = 30, bool ClipboardSync = true);
 
 public sealed class Toolchain
 {
@@ -80,12 +80,13 @@ public sealed class Toolchain
         if (string.IsNullOrWhiteSpace(serial)) throw new ArgumentException("Selecciona un dispositivo ADB.");
         if (port is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         var args = new List<string> {
-            $"--serial={serial}", $"--window-title={title}", "--no-audio", "--no-clipboard-autosync",
+            $"--serial={serial}", $"--window-title={title}", "--no-audio",
             "--force-adb-forward", $"--port={port}",
             "--video-codec=h264", $"--max-size={options.MaxSize}", $"--max-fps={options.Fps}",
             "--no-window-aspect-ratio-lock", "--window-width=480", "--window-height=800"
         };
         if (options.ReadOnly) args.Add("--no-control");
+        if (options.ReadOnly || !options.ClipboardSync) args.Add("--no-clipboard-autosync");
         // Render the first frame away from the desktop. The host moves the window
         // into its panel only after video dimensions are known (safe to resize).
         if (!options.External) args.AddRange(["--window-x=-32000", "--window-y=-32000"]);
