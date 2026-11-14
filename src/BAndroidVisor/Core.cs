@@ -6,12 +6,14 @@ using System.Net.Sockets;
 
 namespace BAndroidVisor;
 
-public sealed record AndroidDevice(string Serial, string State, string Model)
+public sealed record AndroidDevice(string Serial, string State, string Model, int DisplayId = 0)
 {
     public bool IsIos => Serial.StartsWith("ios:", StringComparison.Ordinal);
     public string Udid => IsIos ? Serial[4..] : Serial;
     public bool Ready => State == "device";
-    public string Label => $"{Model} · {Serial} [{State}]";
+    public string Key => DisplayId == 0 || IsIos ? Serial : $"android-display:{DisplayId}:{Serial}";
+    public string Caption => IsIos ? Model : $"{Model} · Pantalla {DisplayId}";
+    public string Label => $"{Caption} · {Serial} [{State}]";
     public override string ToString() => Label;
 }
 
@@ -23,7 +25,7 @@ public static class DeviceParser
         foreach (var line in output.Split('\n'))
         {
             var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 2 || fields[0].StartsWith("ios:", StringComparison.Ordinal) || fields[0] is "List" or "*" || !IsState(fields[1])) continue;
+            if (fields.Length < 2 || fields[0].StartsWith("ios:", StringComparison.Ordinal) || fields[0].StartsWith("android-display:", StringComparison.Ordinal) || fields[0] is "List" or "*" || !IsState(fields[1])) continue;
             var model = fields.Skip(2).FirstOrDefault(x => x.StartsWith("model:", StringComparison.Ordinal))?[6..].Replace('_', ' ') ?? "Android";
             devices[fields[0]] = new(fields[0], fields[1], model);
         }
@@ -32,7 +34,16 @@ public static class DeviceParser
     private static bool IsState(string state) => state is "device" or "offline" or "unauthorized" or "recovery" or "sideload" or "bootloader" or "no";
 }
 
-public sealed record ViewOptions(bool ReadOnly, bool External, int MaxSize = 1600, int Fps = 30, bool ClipboardSync = true);
+public sealed record ViewOptions(bool ReadOnly, bool External, int MaxSize = 1600, int Fps = 30, bool ClipboardSync = true, int DisplayId = 0);
+
+public static class AndroidDisplays
+{
+    // Parse logical displays, not physical port numbers (RG DS port 1 is logical ID 2).
+    public static IReadOnlyList<int> Parse(string output) => System.Text.RegularExpressions.Regex.Matches(output,
+        @"m(?:Base|Override)DisplayInfo=DisplayInfo\{[^\r\n]*?\bdisplayId\s+(\d+)\b")
+        .Select(m => int.TryParse(m.Groups[1].Value, out var id) ? id : -1)
+        .Where(id => id >= 0).Distinct().Order().Take(16).ToArray();
+}
 
 public sealed class Toolchain
 {
@@ -81,18 +92,39 @@ public sealed class Toolchain
     {
         if (string.IsNullOrWhiteSpace(serial)) throw new ArgumentException("Selecciona un dispositivo ADB.");
         if (port is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
+        if (options.DisplayId < 0) throw new ArgumentOutOfRangeException(nameof(options.DisplayId));
         var args = new List<string> {
             $"--serial={serial}", $"--window-title={title}", "--no-audio",
             "--shortcut-mod=lalt", "--force-adb-forward", $"--port={port}",
             "--video-codec=h264", $"--max-size={options.MaxSize}", $"--max-fps={options.Fps}",
             "--no-window-aspect-ratio-lock", "--window-width=480", "--window-height=800"
         };
+        args.Add($"--display-id={options.DisplayId}");
         if (options.ReadOnly) args.Add("--no-control");
         if (options.ReadOnly || !options.ClipboardSync) args.Add("--no-clipboard-autosync");
         // Render the first frame away from the desktop. The host moves the window
         // into its panel only after video dimensions are known (safe to resize).
         if (!options.External) args.AddRange(["--window-x=-32000", "--window-y=-32000"]);
         return CreateStartInfo(Scrcpy, args);
+    }
+
+    public ProcessStartInfo Navigation(AndroidDevice device, string key, bool legacy = false)
+    {
+        if (device.IsIos || device.DisplayId < 0 || key is not ("3" or "4" or "187" or "224")) throw new ArgumentException("Control Android no válido.");
+        if (legacy && device.DisplayId != 0) throw new NotSupportedException("Android anterior a 10 no permite controlar pantallas secundarias.");
+        var args = new List<string> { "-s", device.Serial, "shell", "input" };
+        if (!legacy) args.AddRange(["-d", device.DisplayId.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        args.AddRange(["keyevent", key]);
+        return CreateStartInfo(Adb, args);
+    }
+
+    public async Task<IReadOnlyList<AndroidDevice>> Displays(AndroidDevice device, CancellationToken token)
+    {
+        if (!device.Ready || device.IsIos) return [device];
+        var result = await ProcessRunner.Run(CreateStartInfo(Adb, ["-s", device.Serial, "shell", "dumpsys", "display"]), TimeSpan.FromSeconds(5), token);
+        if (result.ExitCode != 0) throw new IOException("No se pudieron consultar las pantallas Android.");
+        var ids = AndroidDisplays.Parse(result.Output);
+        return ids.Count == 0 ? [device] : ids.Select(id => device with { DisplayId = id }).ToArray();
     }
 
     public async Task<IReadOnlyList<AndroidDevice>> Devices(CancellationToken cancellationToken)

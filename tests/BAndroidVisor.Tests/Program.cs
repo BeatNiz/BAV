@@ -168,4 +168,29 @@ Check(IosScreen.Map(fit.Location, fit, 270) == new Point(65535, 0), "Opposite la
 Check(IosScreen.Map(new Point(5000, 5000), fit, 0) == new Point(65535, 65535), "Captured drag clamps outside screen");
 Check(IosScreen.Hid(Keys.A) == 4 && IosScreen.Hid(Keys.Z) == 29 && IosScreen.Hid(Keys.Enter) == 40 && IosScreen.Hid(Keys.Left) == 80, "Physical keyboard maps to USB HID");
 Check(!IosBackend.Command(tools, "view", udid, false).ArgumentList.Contains("--read-only"), "Interactive iPhone explicitly opts into control");
+var screenIds = AndroidDisplays.Parse("mBaseDisplayInfo=DisplayInfo{\"Built-in\", displayId 0, real 640 x 480}\nmOverrideDisplayInfo=DisplayInfo{\"Built-in\", displayId 0}\nmBaseDisplayInfo=DisplayInfo{\"HDMI\", displayId 2, real 640 x 480}\nmDisplayId=9");
+Check(screenIds.SequenceEqual(new[] { 0, 2 }), "Logical displays deduplicate and preserve nonconsecutive IDs");
+Check(AndroidDisplays.Parse("DisplayDeviceInfo{uniqueId=local:1} displayId -1").Count == 0, "Physical ports and invalid IDs do not become logical displays");
+var dual0 = new AndroidDevice("dual-device", "device", "Dual", 0);
+var dual2 = dual0 with { DisplayId = 2 };
+Check(dual0.Key == dual0.Serial && dual2.Key != dual0.Key && dual2.Serial == dual0.Serial, "Per-screen identity preserves legacy main display and shared ADB serial");
+Check(tools.Mirror(dual2.Serial, "screen", new(false, false, DisplayId: 2), 50002).ArgumentList.Contains("--display-id=2"), "Mirror explicitly targets secondary display");
+Check(tools.Navigation(dual2, "4").ArgumentList.SequenceEqual(new[] { "-s", "dual-device", "shell", "input", "-d", "2", "keyevent", "4" }), "Navigation targets the selected display and physical device");
+Check(tools.Navigation(dual0, "3").ArgumentList.Contains("0"), "Main display navigation does not follow secondary focus");
+Check(!tools.Navigation(dual0, "3", true).ArgumentList.Contains("-d"), "Legacy single-display navigation remains compatible");
+bool unsafeLegacy = false;
+try { tools.Navigation(dual2, "4", true); } catch (NotSupportedException) { unsafeLegacy = true; }
+Check(unsafeLegacy, "Legacy secondary navigation never falls back to another screen");
+var dualSaved = SessionStore.Sanitize(new SavedSession { ActiveSerial = dual2.Key, Devices = [new(dual0.Serial, "Dual", new(false,false)), new(dual2.Serial,"Dual",new(false,false,DisplayId:2)), new(dual2.Serial,"Dual",new(false,false,DisplayId:2)), new("bad","Bad",new(false,false,DisplayId:-1))] });
+Check(dualSaved.Devices.Length == 2 && dualSaved.ActiveSerial == dual2.Key, "Restored session keeps two displays and rejects exact duplicates or invalid display IDs");
+var dualRestored = SessionStore.Sanitize(JsonSerializer.Deserialize<SavedSession>(JsonSerializer.Serialize(dualSaved))!);
+Check(dualRestored.Devices[1].Options.DisplayId == 2, "Display identity survives JSON session roundtrip");
+var oldOptions = JsonSerializer.Deserialize<ViewOptions>("{\"ReadOnly\":false,\"External\":false}");
+Check(oldOptions!.DisplayId == 0, "Old sessions default to physical display zero");
+var dualLayoutPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+try {
+    var dl = new DeviceLayoutStore(dualLayoutPath);
+    dl.Resize([[dual0.Key]], [[dual2.Key]], false, .7); dl.Save();
+    Check(Math.Abs(new DeviceLayoutStore(dualLayoutPath).Ratio([[dual2.Key]], [[dual0.Key]], false)-.3)<.00001, "Screen sizes persist independently even within one device");
+} finally { File.Delete(dualLayoutPath); }
 Console.WriteLine($"All {count} checks passed.");

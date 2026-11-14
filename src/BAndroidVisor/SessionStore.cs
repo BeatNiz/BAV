@@ -35,7 +35,8 @@ public sealed class SessionStore(string path)
         Mode = Math.Clamp(value.Mode, 0, 2), Theme = Math.Clamp(value.Theme, 0, 1), Quality = Math.Clamp(value.Quality, 0, 2),
         Width = Math.Clamp(value.Width, 820, 7680), Height = Math.Clamp(value.Height, 500, 4320),
         Devices = (value.Devices ?? []).Where(d => d != null && !string.IsNullOrWhiteSpace(d.Serial) && d.Serial.Length <= 256 && d.Options != null)
-            .DistinctBy(d => d.Serial).Take(8).Select(d => d with
+            .Where(d => d.Options.DisplayId >= 0 && (!d.Serial.StartsWith("ios:", StringComparison.Ordinal) || d.Options.DisplayId == 0))
+            .DistinctBy(d => (d.Serial, d.Options.DisplayId)).Take(8).Select(d => d with
             {
                 Model = string.IsNullOrWhiteSpace(d.Model) ? "Android" : d.Model[..Math.Min(d.Model.Length, 128)],
                 Options = d.Options with { MaxSize = Math.Clamp(d.Options.MaxSize, 320, 4096), Fps = Math.Clamp(d.Options.Fps, 5, 120) }
@@ -57,6 +58,7 @@ public static class DeviceStatus
         "device" => "Conectado",
         "unauthorized" => "Sin autorización · acepta la depuración USB en Android",
         "offline" => "ADB sin respuesta · esperando reconexión",
+        "display-missing" => "Pantalla no disponible · esperando a que Android la vuelva a publicar",
         null => "Desconectado · esperando reconexión automática",
         _ => $"ADB: {state} · esperando modo normal"
     };

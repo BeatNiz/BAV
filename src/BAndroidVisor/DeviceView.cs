@@ -8,6 +8,7 @@ internal sealed class DeviceView : DevicePanel
     private readonly ViewOptions _options;
     public override ViewOptions Options => _options with { External = _detached || _options.External };
     private bool _detached, _running, _started;
+    private bool? _legacyInput;
     private readonly List<Button> _navigation = [];
     private string? _availability;
     private readonly Label _state = new() { Dock = DockStyle.Bottom, Height = 22, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
@@ -37,7 +38,7 @@ internal sealed class DeviceView : DevicePanel
         Dock = DockStyle.Fill; Padding = new Padding(1); Margin = new Padding(1);
         _screen.Tag = "video"; _message.Tag = "video";
         var header = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, AutoScroll = true, WrapContents = false };
-        var titleLabel = new Label { Text = device.Model + (options.ReadOnly ? " · Lectura" : ""), AutoEllipsis = true, Width = 140, Height = 26, TextAlign = ContentAlignment.MiddleLeft };
+        var titleLabel = new Label { Text = device.Caption + (options.ReadOnly ? " · Lectura" : ""), AutoEllipsis = true, Width = 140, Height = 26, TextAlign = ContentAlignment.MiddleLeft };
         _tips.SetToolTip(titleLabel, device.Serial); header.Controls.Add(titleLabel);
         foreach (var item in new[] { ("←", "4", "Atrás"), ("⌂", "3", "Inicio"), ("▣", "187", "Recientes"), ("☀", "224", "Despertar pantalla") })
         {
@@ -49,7 +50,12 @@ internal sealed class DeviceView : DevicePanel
                 button.Enabled = false;
                 try
                 {
-                    var result = await ProcessRunner.Run(_tools.CreateStartInfo(_tools.Adb, ["-s", Device.Serial, "shell", "input", "keyevent", item.Item2]), TimeSpan.FromSeconds(4), _lifetime.Token);
+                    if (_legacyInput == null)
+                    {
+                        var sdk = await ProcessRunner.Run(_tools.CreateStartInfo(_tools.Adb, ["-s", Device.Serial, "shell", "getprop", "ro.build.version.sdk"]), TimeSpan.FromSeconds(4), _lifetime.Token);
+                        _legacyInput = int.TryParse(sdk.Output.Trim(), out var level) && level < 29;
+                    }
+                    var result = await ProcessRunner.Run(_tools.Navigation(Device, item.Item2, _legacyInput.Value), TimeSpan.FromSeconds(4), _lifetime.Token);
                     if (result.ExitCode != 0) _log("No se pudo enviar la tecla: " + result.Error);
                     else if (item.Item2 == "224")
                     {
@@ -165,7 +171,8 @@ internal sealed class DeviceView : DevicePanel
             var videoReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _state.Text = _message.Text = "Conectando por ADB…";
             _message.Visible = true;
-            var title = $"BAV · {Device.Model} · {Device.Serial} · " + Guid.NewGuid().ToString("N")[..8];
+            _legacyInput = null;
+            var title = $"BAV · {Device.Caption} · {Device.Serial} · " + Guid.NewGuid().ToString("N")[..8];
             _port = new PortLease();
             _process = new Process { StartInfo = _tools.Mirror(Device.Serial, title, Options, _port.Port) };
             _process.OutputDataReceived += (_, e) => ReceiveLog(e.Data, videoReady);

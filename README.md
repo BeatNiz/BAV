@@ -1,5 +1,13 @@
 # BAV
 
+## Android con varias pantallas (1.7.0)
+
+En **Dispositivos**, cada pantalla publicada por Android aparece como `Modelo · Pantalla ID`. Marca las que quieras y pulsa **Abrir**. Puedes verlas juntas en **Mosaico**, apilarlas en **Mosaico vertical** o alternarlas en **Pestañas**. Cada pantalla conserva su recuadro, proporciones, opciones y restauración de sesión por separado; la pantalla principal conserva la configuración de versiones anteriores.
+
+Probado con **Anbernic RG DS, Android 14**, con las dos pantallas de 640 × 480 identificadas como **0 y 2**. Los IDs los asigna Android: no equivalen necesariamente a superior/inferior y también pueden aparecer pantallas virtuales de aplicaciones. BAV no crea pantallas adicionales. Actualizar USB fuerza una nueva consulta; normalmente se actualizan cada 15 segundos.
+
+Vídeo, ratón, teclado y navegación se dirigen a la pantalla seleccionada. El control de pantallas secundarias requiere Android 10 o posterior y que el firmware permita inyectar eventos. El portapapeles, el encendido y el bloqueo pertenecen al dispositivo y pueden ser compartidos entre pantallas. Si una pantalla desaparece, su panel espera a que vuelva ese mismo ID; no sustituye silenciosamente otra pantalla. La captura de contenido protegido sigue limitada por Android. Máximo ocho visores en total.
+
 ## Compatibilidad iPhone / iPad (1.6.0)
 
 En **iOS 27+**, vídeo HEVC continuo, clics y arrastres táctiles, teclado y texto con **Copiar/Pegar** o **Ctrl+C/V**, integrados en pestañas y mosaicos con Android. Conserva solo lectura si se eligió para la sesión. En versiones anteriores ofrece capturas periódicas sin control. Requiere controlador/servicio Apple y servicios de desarrollo compatibles. Mientras se transmite, el servicio Apple puede impedir usar cámara/micrófono; cierra el visor para liberarlos. Consulta [alcance, requisitos y compilación](ios/README.md).
