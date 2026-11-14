@@ -28,6 +28,15 @@ internal static class SessionLifecycleChecks
                 view.UpdateAvailability("device");
                 Pump(200);
                 check(log.Count == count, "Closed view cannot restart after device returns");
+                using var ios = new IosDeviceView(new("ios:00008110-0000000000000001", "offline", "iPhone"), tools, new(false, true, ClipboardSync: true), log.Add);
+                check(ios.Options.ReadOnly && !ios.Options.ClipboardSync && !ios.Options.External, "iPhone enforces supported read-only capabilities");
+                var beforeIos = log.Count;
+                ios.Start(); ios.Start(); Pump(100);
+                check(log.Count == beforeIos, "Disconnected iPhone does not launch capture");
+                var iosStop = ios.StopAsync();
+                var iosWatch = Stopwatch.StartNew();
+                while (!iosStop.IsCompleted && iosWatch.ElapsedMilliseconds < 2000) Pump(10);
+                check(iosStop.IsCompletedSuccessfully, "Closing iPhone cancels its reconnect wait");
             }
             catch (Exception ex) { failure = ex; }
         });

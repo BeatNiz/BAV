@@ -10,6 +10,7 @@ $dotnet = Join-Path $root '.sdk/dotnet.exe'
 if (!(Test-Path -LiteralPath $dotnet)) { $dotnet = (Get-Command dotnet -ErrorAction Stop).Source }
 if (!(Test-Path (Join-Path $root 'tools/scrcpy/integrity.json'))) { throw 'Ejecuta scripts/Setup.ps1 primero.' }
 New-Item -ItemType Directory -Force (Join-Path $root 'work') | Out-Null
+if (!(Test-Path (Join-Path $root 'tools/scrcpy/BAV-iOS.exe'))) { throw 'Ejecuta scripts/Setup-Ios.ps1 para preparar el motor iOS.' }
 $buildLock = [System.IO.File]::Open((Join-Path $root 'work/build.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 Push-Location $root
 try {

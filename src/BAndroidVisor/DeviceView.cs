@@ -2,11 +2,11 @@ using System.Diagnostics;
 
 namespace BAndroidVisor;
 
-internal sealed class DeviceView : Panel
+internal sealed class DeviceView : DevicePanel
 {
     private readonly Toolchain _tools;
     private readonly ViewOptions _options;
-    public ViewOptions Options => _options with { External = _detached || _options.External };
+    public override ViewOptions Options => _options with { External = _detached || _options.External };
     private bool _detached, _running, _started;
     private readonly List<Button> _navigation = [];
     private string? _availability;
@@ -28,8 +28,8 @@ internal sealed class DeviceView : Panel
     private long _originalStyle;
     private bool _embedded;
     private Form? _owner;
-    public AndroidDevice Device { get; }
-    public event Action<DeviceView>? CloseRequested;
+    public override AndroidDevice Device { get; }
+
 
     public DeviceView(AndroidDevice device, Toolchain tools, ViewOptions options, Action<string> log)
     {
@@ -87,7 +87,7 @@ internal sealed class DeviceView : Panel
         header.Controls.Add(_popout);
         var close = new ThemedButton { Text = "×", AccessibleName = "Cerrar sesión", Width = 32, Height = 26, Margin = new Padding(1) };
         _tips.SetToolTip(close, "Cerrar sesión");
-        close.Click += (_, _) => CloseRequested?.Invoke(this);
+        close.Click += (_, _) => RequestClose();
         header.Controls.Add(close);
         _screen.Controls.Add(_message);
         Controls.Add(_screen); Controls.Add(_state); Controls.Add(header);
@@ -98,9 +98,9 @@ internal sealed class DeviceView : Panel
         _fitTimer.Start();
     }
 
-    public void Start() { if (_started) return; _started = true; _launch = RunAsync(); }
+    public override void Start() { if (_started) return; _started = true; _launch = RunAsync(); }
 
-    public void UpdateAvailability(string? state)
+    public override void UpdateAvailability(string? state)
     {
         if (_lifetime.IsCancellationRequested) return;
         _availability = state;
@@ -114,7 +114,7 @@ internal sealed class DeviceView : Panel
         }
     }
 
-    public async Task ProbeAsync()
+    public override async Task ProbeAsync()
     {
         if (!_running || _availability != "device" || DateTime.UtcNow - _lastProbe < TimeSpan.FromSeconds(9)) return;
         _lastProbe = DateTime.UtcNow;
@@ -231,7 +231,7 @@ internal sealed class DeviceView : Panel
         if (line.Contains("INFO: Texture", StringComparison.Ordinal)) videoReady.TrySetResult();
     }
 
-    public Task StopAsync() => _stop ??= StopCoreAsync();
+    public override Task StopAsync() => _stop ??= StopCoreAsync();
     private void OwnerMoved(object? sender, EventArgs e) { if (_embedded) NativeWindow.Fit(_window, _screen); }
     private async Task StopCoreAsync()
     {

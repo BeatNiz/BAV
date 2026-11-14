@@ -1,10 +1,14 @@
 # BAV
 
+## Compatibilidad iPhone / iPad (1.5.0)
+
+Detección USB, vinculación explícita y captura periódica **solo visualización**, integrada en pestañas y mosaicos mixtos con Android. Requiere controlador/servicio Apple y servicios de desarrollo compatibles. No incluye control táctil, teclado ni portapapeles en iOS. Consulta [alcance, requisitos y compilación](ios/README.md).
+
 Visor y controlador de dispositivos Android conectados por ADB, con interfaz Windows en español. C# / WinForms sobre .NET 10; scrcpy 5.0.1 para video e interacción. No requiere Android Studio.
 
 ## Ejecutar
 
-El repositorio contiene el código fuente, sin compilados ni dependencias descargadas. Sigue la sección **Compilar** para generar **`dist/OneFile/BAV.exe`**. Este es el único archivo necesario para ejecutar BAV: contiene .NET, ADB, scrcpy y sus bibliotecas. No requiere instalación ni permisos de administrador.
+El repositorio contiene el código fuente, sin compilados ni dependencias descargadas. Sigue la sección **Compilar** para generar **`dist/OneFile/BAV.exe`**. Este es el único archivo necesario para ejecutar BAV: contiene .NET, ADB, scrcpy y el auxiliar pymobiledevice3 con sus bibliotecas. No requiere instalación ni permisos de administrador.
 
 1. Conecta tus Android y activa Depuración USB. Acepta la clave RSA del PC en cada teléfono.
 2. La lista se obtiene de `adb devices -l` cada tres segundos. Marca uno o varios dispositivos en estado `device`.
@@ -20,7 +24,7 @@ Las conexiones por red ya establecidas mediante `adb pair` / `adb connect` apare
 - Dispositivos muestra u oculta el panel lateral; este se oculta automáticamente al abrir sesiones para maximizar el área de video.
 - En **Mosaico**, arrastra la separación entre pantallas para repartir sus anchos; con más de dos dispositivos también puedes ajustar la altura de las filas. **Mosaico vertical** apila las pantallas y permite repartir su altura, incluso con solo dos dispositivos. Un doble clic en el separador iguala sus dos lados. Las proporciones se conservan al redimensionar la ventana o cambiar a pestañas durante la sesión (para la misma cantidad de visores y distribución).
 - En mosaico se oculta la barra de pestañas redundante. Los controles de cada pantalla usan símbolos con ayudas al pasar el cursor: ← Atrás, ⌂ Inicio, ▣ Recientes, ↗ Separar, × Cerrar.
-- El tema elegido se aplica durante la sesión; al reiniciar se vuelve al oscuro.
+- El tema elegido se guarda y se recupera al reiniciar. Oscuro es el predeterminado.
 
 ## One File y caché
 
@@ -34,6 +38,7 @@ Desde PowerShell, en este directorio:
 
 ```powershell
 .\scripts\Setup.ps1
+.\scripts\Setup-Ios.ps1  # Python 3.13 x64, entorno local de compilación
 .\scripts\Build.ps1
 ```
 
@@ -47,7 +52,7 @@ Build ejecuta pruebas y publica un EXE autónomo para **Windows x64** en `dist/O
 - El audio se desactiva para reducir requisitos y evitar mezclar varias fuentes.
 - La integración usa ventanas Win32 de scrcpy. No es una API de integración garantizada por scrcpy; la compatibilidad depende de SDL, DPI y controlador gráfico. **Separar** mantiene la misma sesión en una ventana independiente; también puedes seleccionar ese modo antes de abrir.
 - Los cambios de perfil, solo lectura y ventana independiente aplican a sesiones nuevas.
-- Si un teléfono se desconecta, su panel muestra la finalización. Reconecta, cierra el panel y vuelve a abrirlo. No hay reintentos infinitos ni reconexión automática.
+- Si un teléfono se desconecta, su panel espera y reconecta automáticamente al volver el dispositivo.
 - `unauthorized`: desbloquea el teléfono y acepta la clave RSA. `offline`: revisa cable, controlador USB y estado de ADB.
 - No se instala un controlador USB automáticamente. Usa el del fabricante si Windows no reconoce el dispositivo.
 - **Diagnóstico** muestra una instantánea de las últimas líneas en memoria. Ciérralo y ábrelo para actualizar; puedes seleccionar y copiar texto.

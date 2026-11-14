@@ -143,5 +143,20 @@ Check(DeviceStatus.Screen("mWakefulness=Awake", "showing=false secure=true").Con
 Check(DeviceStatus.Screen("unknown", "unknown").Contains("no disponible"), "Unknown screen status not guessed");
 Check(Enumerable.Range(1, 20).Select(DeviceStatus.RetrySeconds).Take(4).SequenceEqual(new[] {3,6,12,24}) && DeviceStatus.RetrySeconds(20)==30, "Retries back off and are capped");
 Check(tools.Mirror("a", "b", new(false, false, ClipboardSync: false), 50001).ArgumentList.Contains("--shortcut-mod=lalt"), "Explicit paste shortcut independent of auto sync");
+var udid = "00008110-0000000000000001";
+Check(IosBackend.ValidUdid(udid) && IosBackend.ValidUdid(new string('a',40)), "Modern and legacy Apple identifiers accepted");
+Check(!IosBackend.ValidUdid("--help") && !IosBackend.ValidUdid("../bad") && !IosBackend.ValidUdid(udid + "\n"), "Apple identifiers reject options, paths and trailing newline");
+var iosDevices = IosBackend.Parse("{\"devices\":[{\"udid\":\""+udid+"\",\"name\":\"iPhone\",\"state\":\"device\"},{\"udid\":\"bad\",\"name\":\"Bad\",\"state\":\"device\"}]}");
+Check(iosDevices.Count == 1 && iosDevices[0].IsIos && iosDevices[0].Ready && iosDevices[0].Udid == udid, "Apple devices use distinct persisted identity");
+Check(!new AndroidDevice(udid,"device","Android").IsIos, "Android serial cannot collide with Apple identity");
+var iosCommand = IosBackend.Command(tools, "view", udid);
+Check(!iosCommand.UseShellExecute && iosCommand.CreateNoWindow && iosCommand.ArgumentList.SequenceEqual(new[] { "view", udid, "--read-only" }), "iPhone subprocess uses explicit target and read-only mode without shell");
+bool badIosCommand = false;
+try { IosBackend.Command(tools, "unsupported", udid); } catch (ArgumentException) { badIosCommand = true; }
+Check(badIosCommand, "iPhone bridge rejects unsupported commands");
+var mixed = SessionStore.Sanitize(new SavedSession { Devices = [new("android", "Android", new(false,false)), new("ios:"+udid,"iPhone",new(true,false))] });
+Check(mixed.Devices.Length == 2 && mixed.Devices[1].Serial == "ios:"+udid && mixed.Devices[1].Options.ReadOnly, "Mixed session preserves iPhone identity and read-only options");
+Check(DeviceParser.Parse("ios:" + udid + " device model:Android").Count == 0, "ADB cannot impersonate a reserved iOS identity");
+Check(!iosCommand.Environment.ContainsKey("USBMUXD_SOCKET_ADDRESS"), "Apple backend ignores remote usbmux environment overrides");
 SessionLifecycleChecks.Run(Check);
 Console.WriteLine($"All {count} checks passed.");

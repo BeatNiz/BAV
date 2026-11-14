@@ -18,25 +18,28 @@ internal sealed class MainForm : Form
     private readonly ThemedComboBox _mode = new() { Width = 210, AccessibleName = "Vista" };
     private readonly FlowLayoutPanel _tabs = new() { Dock = DockStyle.Top, Height = 34, AutoScroll = true, WrapContents = false, Visible = false };
     private readonly Panel _deck = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(20, 23, 29) };
-    private readonly Label _empty = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.LightGray, Text = "BAV\n\nSelecciona uno o varios dispositivos ADB y pulsa Abrir seleccionados.\n\nUsa Pestañas o Mosaico para organizar los visores." };
+    private readonly Label _empty = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.LightGray, Text = "BAV\n\nSelecciona uno o varios dispositivos USB y pulsa Abrir seleccionados.\n\nUsa Pestañas o Mosaico para organizar los visores." };
     private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 2, 0, 0), Text = "Verificando dependencias…" };
     private readonly TextBox _diagnostic = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, WordWrap = false };
-    private readonly List<DeviceView> _views = [];
-    private DeviceView? _active;
+    private readonly List<DevicePanel> _views = [];
+    private DevicePanel? _active;
     private readonly Panel _parking = new() { Visible = false };
     private readonly DeviceLayoutStore _layout = new();
     private bool _refreshing, _closing, _closed;
+    private IosDiscovery? _iosDiscovery;
+    private IReadOnlyList<AndroidDevice> _iosDevices = [];
+    private string _iosStatus = "iPhone: comprobando USB";
     private readonly Panel _sidebar = new() { Dock = DockStyle.Left, Width = 252, Padding = new Padding(6) };
     private readonly ThemedComboBox _theme = new() { Width = 95, AccessibleName = "Tema" };
 
 
     public MainForm()
     {
-        Text = "BAV · Dispositivos ADB"; Icon = Branding.AppIcon;
+        Text = "BAV · Android y iPhone"; Icon = Branding.AppIcon;
         StartPosition = FormStartPosition.CenterScreen; Size = new Size(1280, 850); MinimumSize = new Size(820, 500);
         Font = new Font("Segoe UI", 9);
         _open.Primary = true; _open.Height = 32; _open.Text = "Abrir";
-        _refresh.Height = 28; _refresh.Text = "Actualizar ADB";
+        _refresh.Height = 28; _refresh.Text = "Actualizar USB";
         _quality.Width = 230; _mode.Width = 160;
         var options = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 158, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         options.Controls.Add(_readOnly); options.Controls.Add(_external); options.Controls.Add(_clipboard);
@@ -62,6 +65,9 @@ internal sealed class MainForm : Form
         var help = new ThemedButton { Text = "Ayuda", AutoSize = true, Height = 26 };
         help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. Los controles de cada panel se dirigen solo a ese Android.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ☀ Despertar · Pegar: texto del PC · ↗ Separar · × Cerrar\n\nPulsa ☀ para despertar la pantalla y retirar un bloqueo sin clave. Si tiene PIN o contraseña, Android lo seguirá solicitando. El clic derecho sobre la pantalla también puede despertarla; el izquierdo es un toque normal.\n\nEl modo Solo lectura desactiva la interacción. Audio desactivado. Copia texto en Windows, haz clic en un campo del Android y pulsa Ctrl+V. Copiar texto en Android también actualiza el portapapeles de la PC. Puedes desactivar Copiar y pegar texto antes de abrir una sesión; Alt+V permite pegar manualmente.\n\nEn mosaico, arrastra los separadores para repartir el espacio. Mosaico vertical apila las pantallas. Doble clic en un separador reparte a partes iguales. Se recuerdan las proporciones de ancho y alto por dispositivo, incluso al reiniciar BAV.\n\nLas pestañas ocultas mantienen su conexión. Si se pierde la conexión, BAV reabre el visor automáticamente al volver el dispositivo. Al reiniciar se recuperan los visores y sus opciones. Cierra un recuadro con × para quitarlo de la sesión guardada.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
         toolbar.Controls.Add(help);
+        var iosHelp = new ThemedButton { Text = "iPhone", AutoSize = true, Height = 26 };
+        iosHelp.Click += (_, _) => MessageBox.Show(this, IosDeviceView.HelpText, "iPhone en BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        toolbar.Controls.Add(iosHelp);
         var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(2) };
         content.Controls.Add(_deck); content.Controls.Add(_tabs);
         Controls.Add(_parking); Controls.Add(content); Controls.Add(_sidebar); Controls.Add(toolbar); Controls.Add(_status);
@@ -101,7 +107,7 @@ internal sealed class MainForm : Form
 
     private void AddView(AndroidDevice device, ViewOptions options)
     {
-        var view = new DeviceView(device, _tools, options, Log);
+        DevicePanel view = device.IsIos ? new IosDeviceView(device, _tools, options, Log) : new DeviceView(device, _tools, options, Log);
         view.CloseRequested += async current => await CloseViewAsync(current);
         _views.Add(view); _active = view;
         ArrangeViews(); view.Start();
@@ -131,6 +137,7 @@ internal sealed class MainForm : Form
             _active = _views.FirstOrDefault(v => v.Device.Serial == _saved.ActiveSerial) ?? _active;
             ArrangeViews();
             if (_views.Count > 0) _sidebar.Visible = false;
+            _iosDiscovery = new IosDiscovery(_tools); _iosDiscovery.Start();
             _sessionReady = true;
             _open.Enabled = _refresh.Enabled = true;
             await RefreshDevicesAsync();
@@ -151,7 +158,13 @@ internal sealed class MainForm : Form
         _refreshing = true;
         try
         {
-            var devices = await _tools.Devices(_lifetime.Token);
+            var androidTask = _tools.Devices(_lifetime.Token);
+            _iosDevices = _iosDiscovery?.Devices ?? [];
+            _iosStatus = _iosDiscovery?.Status ?? "iPhone: iniciando…";
+            IReadOnlyList<AndroidDevice> android;
+            try { android = await androidTask; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { android = []; Log("ADB: " + ex.Message); }
+            var devices = android.Concat(_iosDevices).ToArray();
             if (_closing) return;
             var previous = _devices.Items.Cast<AndroidDevice>().Select(x => x.Label);
             if (!previous.SequenceEqual(devices.Select(x => x.Label)))
@@ -170,7 +183,7 @@ internal sealed class MainForm : Form
                 view.UpdateAvailability(devices.FirstOrDefault(d => d.Serial == view.Device.Serial)?.State);
             await Task.WhenAll(_views.ToArray().Select(v => v.ProbeAsync()));
             if (_closing) return;
-            _status.Text = $"ADB local · {devices.Count(x => x.Ready)} disponibles · {devices.Count(x => !x.Ready)} sin autorización/offline · {_views.Count} visores";
+            _status.Text = $"USB · {android.Count(x => x.Ready)} Android · {_iosDevices.Count} iPhone/iPad · {_views.Count} visores · {_iosStatus}";
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!_closing) { _status.Text = "Error al consultar ADB: " + ex.Message; Log(ex.Message); } }
@@ -184,7 +197,7 @@ internal sealed class MainForm : Form
         if (selection.Count == 0) { _status.Text = "Selecciona al menos un dispositivo de la lista."; return; }
         foreach (var device in selection)
         {
-            if (!device.Ready)
+            if (!device.Ready && !device.IsIos)
             {
                 _status.Text = $"{device.Serial}: {device.State}. Autoriza la depuración o revisa la conexión.";
                 Log(_status.Text); continue;
@@ -200,7 +213,7 @@ internal sealed class MainForm : Form
         SaveSession();
     }
 
-    private async Task CloseViewAsync(DeviceView view)
+    private async Task CloseViewAsync(DevicePanel view)
     {
         view.Enabled = false;
         await view.StopAsync();
@@ -298,7 +311,7 @@ internal sealed class MainForm : Form
         if (_closing) return;
         SaveSession();
         _closing = true; _poll.Stop(); _lifetime.Cancel(); Enabled = false;
-        await Task.WhenAll(_views.Select(v => v.StopAsync()));
+        await Task.WhenAll(_views.Select(v => v.StopAsync()).Append(_iosDiscovery?.StopAsync() ?? Task.CompletedTask));
         _closed = true; Close();
     }
 

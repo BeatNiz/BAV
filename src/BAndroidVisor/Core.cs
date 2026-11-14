@@ -8,6 +8,8 @@ namespace BAndroidVisor;
 
 public sealed record AndroidDevice(string Serial, string State, string Model)
 {
+    public bool IsIos => Serial.StartsWith("ios:", StringComparison.Ordinal);
+    public string Udid => IsIos ? Serial[4..] : Serial;
     public bool Ready => State == "device";
     public string Label => $"{Model} · {Serial} [{State}]";
     public override string ToString() => Label;
@@ -21,7 +23,7 @@ public static class DeviceParser
         foreach (var line in output.Split('\n'))
         {
             var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 2 || fields[0] is "List" or "*" || !IsState(fields[1])) continue;
+            if (fields.Length < 2 || fields[0].StartsWith("ios:", StringComparison.Ordinal) || fields[0] is "List" or "*" || !IsState(fields[1])) continue;
             var model = fields.Skip(2).FirstOrDefault(x => x.StartsWith("model:", StringComparison.Ordinal))?[6..].Replace('_', ' ') ?? "Android";
             devices[fields[0]] = new(fields[0], fields[1], model);
         }
@@ -140,7 +142,7 @@ public sealed class PortLease : IDisposable
 public sealed record CommandResult(int ExitCode, string Output, string Error);
 public static class ProcessRunner
 {
-    public static async Task<CommandResult> Run(ProcessStartInfo info, TimeSpan timeout, CancellationToken cancellationToken)
+    public static async Task<CommandResult> Run(ProcessStartInfo info, TimeSpan timeout, CancellationToken cancellationToken, bool killProcessTree = false)
     {
         using var process = new Process { StartInfo = info };
         process.Start();
@@ -152,7 +154,7 @@ public static class ProcessRunner
         catch (OperationCanceledException)
         {
             // Never kill the shared ADB server or another application's process tree.
-            try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { }
+            try { if (!process.HasExited) process.Kill(killProcessTree); } catch (InvalidOperationException) { }
             if (cancellationToken.IsCancellationRequested) throw;
             throw new TimeoutException("ADB no respondió en el tiempo previsto.");
         }
