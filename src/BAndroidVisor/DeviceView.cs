@@ -6,6 +6,13 @@ internal sealed class DeviceView : Panel
 {
     private readonly Toolchain _tools;
     private readonly ViewOptions _options;
+    public ViewOptions Options => _options with { External = _detached || _options.External };
+    private bool _detached, _running, _started;
+    private readonly List<Button> _navigation = [];
+    private string? _availability;
+    private readonly Label _state = new() { Dock = DockStyle.Bottom, Height = 22, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly Button _paste = new() { Text = "Pegar", AccessibleName = "Pegar texto en este dispositivo", Width = 48, Height = 26, Margin = new Padding(1), Enabled = false };
+    private DateTime _lastProbe = DateTime.MinValue;
     private readonly Action<string> _log;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Panel _screen = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(20, 23, 29) };
@@ -21,13 +28,12 @@ internal sealed class DeviceView : Panel
     private long _originalStyle;
     private bool _embedded;
     private Form? _owner;
-    private readonly TaskCompletionSource _videoReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public AndroidDevice Device { get; }
     public event Action<DeviceView>? CloseRequested;
 
     public DeviceView(AndroidDevice device, Toolchain tools, ViewOptions options, Action<string> log)
     {
-        Device = device; _tools = tools; _options = options; _log = log;
+        Device = device; _availability = device.State; _tools = tools; _options = options; _log = log;
         Dock = DockStyle.Fill; Padding = new Padding(1); Margin = new Padding(1);
         _screen.Tag = "video"; _message.Tag = "video";
         var header = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, AutoScroll = true, WrapContents = false };
@@ -35,10 +41,11 @@ internal sealed class DeviceView : Panel
         _tips.SetToolTip(titleLabel, device.Serial); header.Controls.Add(titleLabel);
         foreach (var item in new[] { ("←", "4", "Atrás"), ("⌂", "3", "Inicio"), ("▣", "187", "Recientes"), ("☀", "224", "Despertar pantalla") })
         {
-            var button = new Button { Text = item.Item1, AccessibleName = item.Item3, Width = 32, Height = 26, Margin = new Padding(1), Enabled = !options.ReadOnly };
+            var button = new Button { Text = item.Item1, AccessibleName = item.Item3, Width = 32, Height = 26, Margin = new Padding(1), Enabled = false };
             _tips.SetToolTip(button, item.Item3);
             button.Click += async (_, _) =>
             {
+                if (!_running || _availability != "device" || _options.ReadOnly) return;
                 button.Enabled = false;
                 try
                 {
@@ -55,10 +62,23 @@ internal sealed class DeviceView : Panel
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { _log(ex.Message); }
-                finally { if (!button.IsDisposed) button.Enabled = !options.ReadOnly; }
+                finally { if (!button.IsDisposed) button.Enabled = !options.ReadOnly && _running && _availability == "device"; }
             };
-            header.Controls.Add(button);
+            header.Controls.Add(button); _navigation.Add(button);
         }
+        _paste.Click += (_, _) =>
+        {
+            if (_options.ReadOnly || !_running || _availability != "device") return;
+            try
+            {
+                if (!Clipboard.ContainsText()) { _state.Text = "El portapapeles de Windows no contiene texto."; return; }
+                NativeWindow.PasteClipboard(_window);
+                _state.Text = "Pegado solicitado · selecciona primero un campo de texto en Android";
+            }
+            catch (Exception ex) { _state.Text = "No se pudo pegar: " + ex.Message; }
+        };
+        _tips.SetToolTip(_paste, "Pegar texto del PC en este Android (también con sincronización desactivada)");
+        header.Controls.Add(_paste);
         _popout.Enabled = false;
         _popout.AutoSize = false; _popout.Text = "↗"; _popout.AccessibleName = "Separar";
         _popout.Width = 32; _popout.Height = 26; _popout.Margin = new Padding(1);
@@ -70,7 +90,7 @@ internal sealed class DeviceView : Panel
         close.Click += (_, _) => CloseRequested?.Invoke(this);
         header.Controls.Add(close);
         _screen.Controls.Add(_message);
-        Controls.Add(_screen); Controls.Add(header);
+        Controls.Add(_screen); Controls.Add(_state); Controls.Add(header);
         LocationChanged += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };
         _screen.Resize += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };
         _screen.VisibleChanged += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };
@@ -78,22 +98,83 @@ internal sealed class DeviceView : Panel
         _fitTimer.Start();
     }
 
-    public void Start() => _launch = LaunchAsync();
-    private async Task LaunchAsync()
+    public void Start() { if (_started) return; _started = true; _launch = RunAsync(); }
+
+    public void UpdateAvailability(string? state)
     {
+        if (_lifetime.IsCancellationRequested) return;
+        _availability = state;
+        _paste.Enabled = _running && state == "device" && !_options.ReadOnly;
+        foreach (var button in _navigation) button.Enabled = _paste.Enabled;
+        if (state != "device")
+        {
+            _state.Text = _message.Text = DeviceStatus.Availability(state);
+            if (!_running) _message.Visible = true;
+            if (_window != 0) NativeWindow.PostMessage(_window, 0x0010, 0, 0);
+        }
+    }
+
+    public async Task ProbeAsync()
+    {
+        if (!_running || _availability != "device" || DateTime.UtcNow - _lastProbe < TimeSpan.FromSeconds(9)) return;
+        _lastProbe = DateTime.UtcNow;
+        var process = _process;
         try
         {
-            _message.Text = "Conectando por ADB…";
+            var power = await ProcessRunner.Run(_tools.CreateStartInfo(_tools.Adb, ["-s", Device.Serial, "shell", "dumpsys", "power"]), TimeSpan.FromSeconds(3), _lifetime.Token);
+            var policy = await ProcessRunner.Run(_tools.CreateStartInfo(_tools.Adb, ["-s", Device.Serial, "shell", "dumpsys", "window", "policy"]), TimeSpan.FromSeconds(3), _lifetime.Token);
+            if (!_lifetime.IsCancellationRequested && _running && _process == process && _availability == "device")
+                _state.Text = DeviceStatus.Screen(power.ExitCode == 0 ? power.Output : "", policy.ExitCode == 0 ? policy.Output : "");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { if (!_lifetime.IsCancellationRequested && _running) _state.Text = "Conectado · estado de pantalla no disponible"; }
+    }
+
+    private async Task RunAsync()
+    {
+        int failures = 0;
+        try
+        {
+            while (!_lifetime.IsCancellationRequested)
+            {
+                if (_availability != "device")
+                {
+                    _state.Text = _message.Text = DeviceStatus.Availability(_availability);
+                    _message.Visible = true;
+                    await Task.Delay(1000, _lifetime.Token);
+                    continue;
+                }
+                try { await LaunchAsync(); failures = 0; }
+                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { break; }
+                catch (Exception ex) { failures++; _log($"[{Device.Serial}] {ex.Message}"); }
+                finally { await StopProcessAsync(); }
+                if (_lifetime.IsCancellationRequested) break;
+                var seconds = DeviceStatus.RetrySeconds(failures);
+                _state.Text = _message.Text = _availability == "device"
+                    ? $"Visor interrumpido · reintentando en {seconds} s (ver Diagnóstico)"
+                    : DeviceStatus.Availability(_availability);
+                _message.Visible = true;
+                await Task.Delay(TimeSpan.FromSeconds(seconds), _lifetime.Token);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+    private async Task LaunchAsync()
+    {
+        {
+            var videoReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _state.Text = _message.Text = "Conectando por ADB…";
+            _message.Visible = true;
             var title = $"BAV · {Device.Model} · {Device.Serial} · " + Guid.NewGuid().ToString("N")[..8];
             _port = new PortLease();
-            _process = new Process { StartInfo = _tools.Mirror(Device.Serial, title, _options, _port.Port) };
-            _process.OutputDataReceived += (_, e) => ReceiveLog(e.Data);
-            _process.ErrorDataReceived += (_, e) => ReceiveLog(e.Data);
+            _process = new Process { StartInfo = _tools.Mirror(Device.Serial, title, Options, _port.Port) };
+            _process.OutputDataReceived += (_, e) => ReceiveLog(e.Data, videoReady);
+            _process.ErrorDataReceived += (_, e) => ReceiveLog(e.Data, videoReady);
             _port.ReleaseSocket();
             _process.Start();
             _process.BeginOutputReadLine(); _process.BeginErrorReadLine();
             var exited = _process.WaitForExitAsync(_lifetime.Token);
-            var ready = _videoReady.Task.WaitAsync(TimeSpan.FromSeconds(25), _lifetime.Token);
+            var ready = videoReady.Task.WaitAsync(TimeSpan.FromSeconds(25), _lifetime.Token);
             if (await Task.WhenAny(exited, ready) == exited) throw new IOException("El motor finalizó antes del primer fotograma.");
             await ready;
             // scrcpy opens its HWND before video dimensions exist. Wait for the first
@@ -111,7 +192,7 @@ internal sealed class DeviceView : Panel
             if (_window == 0) throw new TimeoutException("No apareció la ventana de video en 25 segundos.");
             NativeWindow.DisableFileDrop(_window);
             NativeWindow.ApplyBranding(_window);
-            if (!_options.External)
+            if (!Options.External)
             {
                 try
                 {
@@ -126,47 +207,28 @@ internal sealed class DeviceView : Panel
                 }
             }
             else _message.Text = "Visor abierto en ventana independiente. Puedes moverlo a otro monitor.";
-            _ = MonitorExitAsync();
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            _message.Text = ex.Message + " Cierra este visor y vuelve a abrirlo para reintentar.";
-            _log($"[{Device.Serial}] {ex}");
-            await StopProcessAsync();
-        }
-    }
-
-    private async Task MonitorExitAsync()
-    {
-        try
-        {
-            if (_process == null) return;
+            _running = true; _paste.Enabled = !_options.ReadOnly;
+            foreach (var button in _navigation) button.Enabled = _paste.Enabled;
+            _state.Text = "Conectado · comprobando pantalla…"; _lastProbe = DateTime.MinValue;
             await _process.WaitForExitAsync(_lifetime.Token);
-            if (_lifetime.IsCancellationRequested || IsDisposed) return;
             _log($"[{Device.Serial}] El motor finalizó con código {_process.ExitCode}.");
-            _embedded = false; _window = 0; _popout.Enabled = false;
-            _message.Text = "Sesión finalizada o dispositivo desconectado. Cierra este visor y vuelve a abrirlo para reconectar.";
-            _message.Visible = true;
         }
-        catch (OperationCanceledException) { }
-        catch (ObjectDisposedException) { }
-        catch (Exception ex) { _log(ex.Message); }
     }
 
     private void Detach()
     {
         if (!_embedded) return;
         NativeWindow.Detach(_window, _originalStyle);
+        _detached = true;
         _embedded = false; _popout.Enabled = false;
         _message.Text = "Visor abierto en ventana independiente. Cierra y abre la sesión para volver a integrarlo.";
         _message.Visible = true;
     }
-    private void ReceiveLog(string? line)
+    private void ReceiveLog(string? line, TaskCompletionSource videoReady)
     {
         if (line == null) return;
         _log($"[{Device.Serial}] {line}");
-        if (line.Contains("INFO: Texture", StringComparison.Ordinal)) _videoReady.TrySetResult();
+        if (line.Contains("INFO: Texture", StringComparison.Ordinal)) videoReady.TrySetResult();
     }
 
     public Task StopAsync() => _stop ??= StopCoreAsync();
@@ -192,7 +254,12 @@ internal sealed class DeviceView : Panel
             }
         }
         catch (Exception ex) { _log("No se pudo cerrar el visor: " + ex.Message); }
-        finally { process.Dispose(); _process = null; _port?.Dispose(); _port = null; _window = 0; _embedded = false; }
+        finally {
+            _running = false; _paste.Enabled = false; _popout.Enabled = false;
+            foreach (var button in _navigation) button.Enabled = false;
+            if (_owner != null) { _owner.LocationChanged -= OwnerMoved; _owner.SizeChanged -= OwnerMoved; _owner = null; }
+            NativeWindow.Forget(_window);
+            process.Dispose(); _process = null; _port?.Dispose(); _port = null; _window = 0; _embedded = false; }
     }
     protected override void Dispose(bool disposing)
     {

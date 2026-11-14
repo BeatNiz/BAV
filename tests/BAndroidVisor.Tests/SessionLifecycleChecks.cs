@@ -1,0 +1,44 @@
+using BAndroidVisor;
+using System.Diagnostics;
+
+internal static class SessionLifecycleChecks
+{
+    public static void Run(Action<bool, string> check)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var log = new List<string>();
+                var tools = new Toolchain(Path.Combine(Path.GetTempPath(), "BAV-missing-" + Guid.NewGuid()));
+                using var view = new DeviceView(new("test", "offline", "Test"), tools, new(false, false), log.Add);
+                view.Start(); view.Start();
+                Pump(100);
+                check(log.Count == 0, "Offline session does not launch a process");
+                view.UpdateAvailability("device");
+                Pump(4300);
+                check(log.Count(line => line.StartsWith("[test]")) == 2, "Failed launch retries once, duplicate Start does not duplicate loops");
+                var watch = Stopwatch.StartNew();
+                var stop = view.StopAsync();
+                while (!stop.IsCompleted && watch.ElapsedMilliseconds < 2000) Pump(10);
+                stop.GetAwaiter().GetResult();
+                check(watch.ElapsedMilliseconds < 2000, "Closing cancels pending reconnect delay");
+                var count = log.Count;
+                view.UpdateAvailability("device");
+                Pump(200);
+                check(log.Count == count, "Closed view cannot restart after device returns");
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(15000)) throw new TimeoutException("Session lifecycle test stalled");
+        if (failure != null) throw new Exception("Session lifecycle regression", failure);
+    }
+    private static void Pump(int milliseconds)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < milliseconds) { Application.DoEvents(); Thread.Sleep(10); }
+    }
+}

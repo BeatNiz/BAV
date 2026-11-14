@@ -81,7 +81,7 @@ public sealed class Toolchain
         if (port is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         var args = new List<string> {
             $"--serial={serial}", $"--window-title={title}", "--no-audio",
-            "--force-adb-forward", $"--port={port}",
+            "--shortcut-mod=lalt", "--force-adb-forward", $"--port={port}",
             "--video-codec=h264", $"--max-size={options.MaxSize}", $"--max-fps={options.Fps}",
             "--no-window-aspect-ratio-lock", "--window-width=480", "--window-height=800"
         };

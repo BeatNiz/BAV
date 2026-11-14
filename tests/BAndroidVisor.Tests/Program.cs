@@ -112,4 +112,36 @@ try
     Check(new DeviceLayoutStore(layoutPath).Ratio(a,b,true)==.5, "Corrupt preferences safely use defaults");
 }
 finally { File.Delete(layoutPath); }
+var sessionPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+try
+{
+    var store = new SessionStore(sessionPath);
+    Check(store.Load().Devices.Length == 0, "Missing session starts empty");
+    var saved = new SavedSession { Mode = 2, Theme = 1, Quality = 2, ActiveSerial = "B", ClipboardSync = false,
+        Devices = [new("A", "Tablet", new(true, false, 1024, 20, false)), new("B", "Phone", new(false, true, 2400, 60))] };
+    store.Save(saved);
+    var restored = store.Load();
+    Check(restored.Mode == 2 && restored.Theme == 1 && restored.Quality == 2 && restored.ActiveSerial == "B", "View, theme, quality and active tab restored");
+    Check(restored.Devices.Select(d => d.Serial).SequenceEqual(new[] { "A", "B" }), "Session preserves device order");
+    Check(restored.Devices[0].Options.ReadOnly && !restored.Devices[0].Options.ClipboardSync && restored.Devices[1].Options.External, "Per-device safety and external options restored");
+    store.Save(saved with { Devices = [] });
+    Check(store.Load().Devices.Length == 0, "Closing all panels persists empty session");
+    File.WriteAllText(sessionPath, "{broken");
+    Check(store.Load().Devices.Length == 0, "Corrupt session recovers safely");
+    var bounded = SessionStore.Sanitize(saved with { Mode = 99, Width = -1, Devices = [saved.Devices[0], saved.Devices[0], new("", "", new(false,false))] });
+    Check(bounded.Mode == 2 && bounded.Width == 820 && bounded.Devices.Length == 1, "Session rejects duplicates and invalid bounds");
+    File.WriteAllText(sessionPath, "{\"Devices\":null}");
+    Check(store.Load().Devices.Length == 0, "Null saved device list handled");
+}
+finally { File.Delete(sessionPath); }
+Check(DeviceStatus.Availability(null).Contains("Desconectado"), "Missing device waits for reconnection");
+Check(DeviceStatus.Availability("unauthorized").Contains("Sin autorización"), "Authorization distinguished from offline");
+Check(DeviceStatus.Availability("offline").Contains("sin respuesta"), "Offline status explained");
+Check(DeviceStatus.Screen("mWakefulness=Asleep", "showing=true secure=true").Contains("apagada"), "Sleeping display takes precedence over lock");
+Check(DeviceStatus.Screen("mWakefulness=Awake", "mIsShowing=true secure=true").Contains("protegido"), "Secure lock identified");
+Check(DeviceStatus.Screen("mWakefulness=Awake", "showing=false secure=true").Contains("encendida"), "Configured PIN does not imply active lock");
+Check(DeviceStatus.Screen("unknown", "unknown").Contains("no disponible"), "Unknown screen status not guessed");
+Check(Enumerable.Range(1, 20).Select(DeviceStatus.RetrySeconds).Take(4).SequenceEqual(new[] {3,6,12,24}) && DeviceStatus.RetrySeconds(20)==30, "Retries back off and are capped");
+Check(tools.Mirror("a", "b", new(false, false, ClipboardSync: false), 50001).ArgumentList.Contains("--shortcut-mod=lalt"), "Explicit paste shortcut independent of auto sync");
+SessionLifecycleChecks.Run(Check);
 Console.WriteLine($"All {count} checks passed.");

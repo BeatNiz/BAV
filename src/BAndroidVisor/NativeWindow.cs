@@ -25,6 +25,36 @@ internal static class NativeWindow
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(nint hwnd, ref Point point);
 
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    private struct KeyboardInput
+    {
+        [FieldOffset(0)] public uint Type;
+        [FieldOffset(8)] public ushort Key;
+        [FieldOffset(12)] public uint Flags;
+    }
+    [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, KeyboardInput[] inputs, int size);
+    public static void PasteClipboard(nint window)
+    {
+        if (window == 0 || !IsWindow(window)) throw new InvalidOperationException("El visor no está conectado.");
+        if (new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(key => (GetAsyncKeyState(key) & 0x8000) != 0))
+            throw new InvalidOperationException("Suelta Ctrl, Alt, Mayús y Windows y pulsa Pegar de nuevo.");
+        SetForegroundWindow(window);
+        if (GetForegroundWindow() != window) throw new InvalidOperationException("No se pudo enfocar el dispositivo.");
+        // scrcpy Alt+V explicitly syncs and pastes Unicode, even with autosync off.
+        // No clipboard text enters command lines, shell input or application logs.
+        KeyboardInput[] keys = [new() { Type = 1, Key = 0xA4 }, new() { Type = 1, Key = 0x56 },
+            new() { Type = 1, Key = 0x56, Flags = 2 }, new() { Type = 1, Key = 0xA4, Flags = 2 }];
+        if (SendInput(4, keys, Marshal.SizeOf<KeyboardInput>()) != 4)
+        {
+            SendInput(2, keys[2..], Marshal.SizeOf<KeyboardInput>());
+            throw new InvalidOperationException("Windows rechazó el atajo de pegado.");
+        }
+    }
+    public static void Forget(nint window) => ExtendedStyles.Remove(window);
+
     public static void DisableFileDrop(nint window) => DragAcceptFiles(window, false);
     [DllImport("user32.dll", SetLastError = true)] private static extern nint SendMessageTimeout(nint hwnd, uint message, nint wparam, nint lparam, uint flags, uint timeout, out nint result);
     public static void ApplyBranding(nint window)
