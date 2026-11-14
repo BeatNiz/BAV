@@ -11,6 +11,8 @@ try {
     }
     & $pythonExe -m pip install --index-url https://pypi.org/simple -r ios/requirements.lock
     if ($LASTEXITCODE -ne 0) { throw 'Falló la instalación local de dependencias iOS.' }
+    & $pythonExe -m unittest discover -s ios -p 'test_*.py'
+    if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas del protocolo iOS.' }
     & $pythonExe ios/create_notices.py
     if ($LASTEXITCODE -ne 0) { throw 'No se generaron las licencias iOS.' }
     & $pythonExe -m PyInstaller --noconfirm --onefile --console --name BAV-iOS --distpath work/ios-dist --workpath work/ios-build --specpath work --recursive-copy-metadata pymobiledevice3 --collect-data pymobiledevice3 --collect-all pytun_pmd3 --hidden-import pymobiledevice3.remote.userspace_tunnel ios/bav_ios.py

@@ -29,7 +29,7 @@ internal static class SessionLifecycleChecks
                 Pump(200);
                 check(log.Count == count, "Closed view cannot restart after device returns");
                 using var ios = new IosDeviceView(new("ios:00008110-0000000000000001", "offline", "iPhone"), tools, new(false, true, ClipboardSync: true), log.Add);
-                check(ios.Options.ReadOnly && !ios.Options.ClipboardSync && !ios.Options.External, "iPhone enforces supported read-only capabilities");
+                check(!ios.Options.ReadOnly && !ios.Options.ClipboardSync && !ios.Options.External, "iPhone respects control choice and disables implicit clipboard sync");
                 var beforeIos = log.Count;
                 ios.Start(); ios.Start(); Pump(100);
                 check(log.Count == beforeIos, "Disconnected iPhone does not launch capture");

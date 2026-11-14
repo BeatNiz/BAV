@@ -18,4 +18,4 @@
     <Compile Include="../../src/BAndroidVisor/ThemedComboBox.cs" Link="ThemedComboBox.cs" />
     <Compile Include="../../src/BAndroidVisor/ThemedBorderPanel.cs" Link="ThemedBorderPanel.cs" />
   </ItemGroup>
-<ItemGroup><Compile Include="../../src/BAndroidVisor/ThemedButton.cs" Link="ThemedButton.cs" /></ItemGroup><ItemGroup><Compile Include="../../src/BAndroidVisor/DevicePanel.cs" Link="DevicePanel.cs" /><Compile Include="../../src/BAndroidVisor/IosBackend.cs" Link="IosBackend.cs" /></ItemGroup><ItemGroup><Compile Include="../../src/BAndroidVisor/IosDeviceView.cs" Link="IosDeviceView.cs" /></ItemGroup></Project>
+<ItemGroup><Compile Include="../../src/BAndroidVisor/ThemedButton.cs" Link="ThemedButton.cs" /></ItemGroup><ItemGroup><Compile Include="../../src/BAndroidVisor/DevicePanel.cs" Link="DevicePanel.cs" /><Compile Include="../../src/BAndroidVisor/IosBackend.cs" Link="IosBackend.cs" /></ItemGroup><ItemGroup><Compile Include="../../src/BAndroidVisor/IosDeviceView.cs" Link="IosDeviceView.cs" /></ItemGroup><ItemGroup><Compile Include="../../src/BAndroidVisor/IosScreen.cs" Link="IosScreen.cs" /></ItemGroup></Project>

@@ -36,7 +36,7 @@ internal sealed class IosDiscovery(Toolchain tools)
                             Devices = IosBackend.Parse(line);
                             using var json = JsonDocument.Parse(line);
                             Status = json.RootElement.TryGetProperty("error", out _) ? "iPhone: revisa servicio/controlador Apple · Ayuda iPhone" :
-                                Devices.Any(d => !d.Ready) ? "iPhone: abre su recuadro para vincular" : "iPhone: solo visualización";
+                                Devices.Any(d => !d.Ready) ? "iPhone: abre su recuadro para vincular" : "iPhone: USB disponible";
                         }
                     }
                     finally { Kill(); _process = null; }

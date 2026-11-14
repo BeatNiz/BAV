@@ -1,8 +1,8 @@
 # BAV
 
-## Compatibilidad iPhone / iPad (1.5.0)
+## Compatibilidad iPhone / iPad (1.6.0)
 
-Detección USB, vinculación explícita y captura periódica **solo visualización**, integrada en pestañas y mosaicos mixtos con Android. Requiere controlador/servicio Apple y servicios de desarrollo compatibles. No incluye control táctil, teclado ni portapapeles en iOS. Consulta [alcance, requisitos y compilación](ios/README.md).
+En **iOS 27+**, vídeo HEVC continuo, clics y arrastres táctiles, teclado y texto con **Copiar/Pegar** o **Ctrl+C/V**, integrados en pestañas y mosaicos con Android. Conserva solo lectura si se eligió para la sesión. En versiones anteriores ofrece capturas periódicas sin control. Requiere controlador/servicio Apple y servicios de desarrollo compatibles. Mientras se transmite, el servicio Apple puede impedir usar cámara/micrófono; cierra el visor para liberarlos. Consulta [alcance, requisitos y compilación](ios/README.md).
 
 Visor y controlador de dispositivos Android conectados por ADB, con interfaz Windows en español. C# / WinForms sobre .NET 10; scrcpy 5.0.1 para video e interacción. No requiere Android Studio.
 

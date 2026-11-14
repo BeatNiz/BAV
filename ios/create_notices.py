@@ -9,4 +9,12 @@ for package in sorted(md.distributions(), key=lambda d:d.metadata['Name']):
             except (OSError,UnicodeError): pass
 import pytun_pmd3
 parts.append((Path(pytun_pmd3.__file__).parent / 'wintun' / 'LICENSE.txt').read_text(encoding='utf-8'))
+import av
+parts.append('\n=== FFmpeg ' + av.ffmpeg_version_info + ' (bundled by PyAV) ===\n'
+             'Source and build information: https://ffmpeg.org/download.html\n'
+             'PyAV source/wheel build: https://github.com/PyAV-Org/PyAV\n'
+             'Unmodified shared libraries distributed in the PyAV wheel.\n'
+             'Library-reported license: ' + av._core.library_meta['libavcodec']['license'] + '\n'
+             'Configuration: ' + av._core.library_meta['libavcodec']['configuration'] + '\n')
+parts.append(Path('ios/COPYING.FFmpeg.LGPLv3').read_text(encoding='utf-8'))
 Path('ios/THIRD-PARTY-NOTICES.txt').write_text('\n'.join(parts),encoding='utf-8')

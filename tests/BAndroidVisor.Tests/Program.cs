@@ -159,4 +159,13 @@ Check(mixed.Devices.Length == 2 && mixed.Devices[1].Serial == "ios:"+udid && mix
 Check(DeviceParser.Parse("ios:" + udid + " device model:Android").Count == 0, "ADB cannot impersonate a reserved iOS identity");
 Check(!iosCommand.Environment.ContainsKey("USBMUXD_SOCKET_ADDRESS"), "Apple backend ignores remote usbmux environment overrides");
 SessionLifecycleChecks.Run(Check);
+var fit = IosScreen.Fit(new(1000, 500), new(400, 800));
+Check(fit == new Rectangle(375, 0, 250, 500), "iPhone letterbox preserves aspect and centers touch area");
+Check(!fit.Contains(new Point(300, 100)), "Letterbox does not target the iPhone");
+Check(IosScreen.Map(fit.Location, fit, 0) == Point.Empty, "Portrait touch origin maps correctly");
+Check(IosScreen.Map(fit.Location, fit, 90) == new Point(0, 65535), "Landscape touch inverses clockwise rotation");
+Check(IosScreen.Map(fit.Location, fit, 270) == new Point(65535, 0), "Opposite landscape touch mapping");
+Check(IosScreen.Map(new Point(5000, 5000), fit, 0) == new Point(65535, 65535), "Captured drag clamps outside screen");
+Check(IosScreen.Hid(Keys.A) == 4 && IosScreen.Hid(Keys.Z) == 29 && IosScreen.Hid(Keys.Enter) == 40 && IosScreen.Hid(Keys.Left) == 80, "Physical keyboard maps to USB HID");
+Check(!IosBackend.Command(tools, "view", udid, false).ArgumentList.Contains("--read-only"), "Interactive iPhone explicitly opts into control");
 Console.WriteLine($"All {count} checks passed.");

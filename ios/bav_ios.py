@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""BAV iOS worker. Private stdio protocol; no TCP listener or remote input.
-Only pairing (explicit command), minimal device metadata and screenshots.
+"""BAV iOS worker. Private stdio protocol; no network control listener.
+USB metadata, explicit pairing, screen frames and explicitly requested input.
 """
 import argparse
 import asyncio
@@ -11,6 +11,7 @@ import json
 import logging
 import sys
 import traceback
+import threading
 
 from PIL import Image
 from pymobiledevice3 import usbmux
@@ -20,8 +21,12 @@ from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
 from pymobiledevice3.services.dvt.instruments.screenshot import Screenshot
 
 
+_output_lock = threading.Lock()
+
+
 def emit(**value):
-    print(json.dumps(value, ensure_ascii=True), flush=True)
+    with _output_lock:
+        print(json.dumps(value, ensure_ascii=True), flush=True)
 
 
 def error_message(exc):
@@ -62,7 +67,7 @@ async def pair(udid):
         emit(kind='status', message='iPhone vinculado. Ya puedes abrir su visor.')
 
 
-async def view(udid):
+async def view(udid, read_only=True):
     async with contextlib.AsyncExitStack() as stack:
         lockdown = await stack.enter_async_context(await create_using_usbmux(serial=udid, autopair=False, connection_type='USB'))
         if not lockdown.paired:
@@ -72,6 +77,10 @@ async def view(udid):
         provider = lockdown
         if version >= (17,):
             provider = await stack.enter_async_context(PreferredRsdTunnel(serial=udid, autopair=False))
+        if version >= (27,):
+            from live_view import live_view
+            await live_view(provider, read_only, emit)
+            return
         dvt = await stack.enter_async_context(DvtProvider(provider))
         screenshot = await stack.enter_async_context(Screenshot(dvt))
         emit(kind='status', message='iPhone conectado · captura periódica · solo visualización')
@@ -108,7 +117,7 @@ async def main():
         elif args.action == 'pair':
             await asyncio.wait_for(pair(args.udid), 50)
         else:
-            await view(args.udid)
+            await view(args.udid, args.read_only)
         return 0
     except Exception as exc:
         traceback.print_exc(file=sys.stderr)
