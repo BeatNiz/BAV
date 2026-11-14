@@ -11,6 +11,7 @@ internal sealed class ThemedComboBox : ComboBox
         DropDownStyle = ComboBoxStyle.DropDownList;
         FlatStyle = FlatStyle.Flat;
         DrawMode = DrawMode.OwnerDrawFixed;
+        ItemHeight = 22;
     }
 
     protected override void OnDrawItem(DrawItemEventArgs e)
@@ -21,7 +22,7 @@ internal sealed class ThemedComboBox : ComboBox
         using var brush = new SolidBrush(background);
         e.Graphics.FillRectangle(brush, e.Bounds);
         var text = e.Index >= 0 && e.Index < Items.Count ? GetItemText(Items[e.Index]) : Text;
-        var bounds = Rectangle.Inflate(e.Bounds, -3, 0);
+        var bounds = Rectangle.Inflate(e.Bounds, -7, 0);
         TextRenderer.DrawText(e.Graphics, text, Font, bounds, foreground,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -40,7 +41,7 @@ internal sealed class ThemedComboBox : ComboBox
         using var background = new SolidBrush(BackColor);
         var button = Rectangle.FromLTRB(info.Button.Left, info.Button.Top, info.Button.Right, info.Button.Bottom);
         graphics.FillRectangle(background, Rectangle.Inflate(button, 2, 1));
-        using var border = new Pen(Theme.Border);
+        using var border = new Pen(Focused ? Theme.Focus : Theme.Border);
         graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
         using var arrow = new Pen(Enabled ? ForeColor : SystemColors.GrayText, Math.Max(1f, DeviceDpi / 96f));
         var center = new Point(button.Left + button.Width / 2, button.Top + button.Height / 2);

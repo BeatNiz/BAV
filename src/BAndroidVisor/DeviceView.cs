@@ -11,13 +11,13 @@ internal sealed class DeviceView : Panel
     private readonly List<Button> _navigation = [];
     private string? _availability;
     private readonly Label _state = new() { Dock = DockStyle.Bottom, Height = 22, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly Button _paste = new() { Text = "Pegar", AccessibleName = "Pegar texto en este dispositivo", Width = 48, Height = 26, Margin = new Padding(1), Enabled = false };
+    private readonly ThemedButton _paste = new() { Text = "Pegar", AccessibleName = "Pegar texto en este dispositivo", Width = 48, Height = 26, Margin = new Padding(1), Enabled = false };
     private DateTime _lastProbe = DateTime.MinValue;
     private readonly Action<string> _log;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Panel _screen = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(20, 23, 29) };
     private readonly Label _message = new() { Dock = DockStyle.Fill, ForeColor = Color.Silver, TextAlign = ContentAlignment.MiddleCenter };
-    private readonly Button _popout = new() { Text = "Separar", AutoSize = true };
+    private readonly ThemedButton _popout = new() { Text = "Separar", AutoSize = true };
     private readonly System.Windows.Forms.Timer _fitTimer = new() { Interval = 400 };
     private readonly ToolTip _tips = new();
     private Process? _process;
@@ -41,7 +41,7 @@ internal sealed class DeviceView : Panel
         _tips.SetToolTip(titleLabel, device.Serial); header.Controls.Add(titleLabel);
         foreach (var item in new[] { ("←", "4", "Atrás"), ("⌂", "3", "Inicio"), ("▣", "187", "Recientes"), ("☀", "224", "Despertar pantalla") })
         {
-            var button = new Button { Text = item.Item1, AccessibleName = item.Item3, Width = 32, Height = 26, Margin = new Padding(1), Enabled = false };
+            var button = new ThemedButton { Text = item.Item1, AccessibleName = item.Item3, Width = 32, Height = 26, Margin = new Padding(1), Enabled = false };
             _tips.SetToolTip(button, item.Item3);
             button.Click += async (_, _) =>
             {
@@ -85,7 +85,7 @@ internal sealed class DeviceView : Panel
         _tips.SetToolTip(_popout, "Separar ventana");
         _popout.Click += (_, _) => Detach();
         header.Controls.Add(_popout);
-        var close = new Button { Text = "×", AccessibleName = "Cerrar sesión", Width = 32, Height = 26, Margin = new Padding(1) };
+        var close = new ThemedButton { Text = "×", AccessibleName = "Cerrar sesión", Width = 32, Height = 26, Margin = new Padding(1) };
         _tips.SetToolTip(close, "Cerrar sesión");
         close.Click += (_, _) => CloseRequested?.Invoke(this);
         header.Controls.Add(close);

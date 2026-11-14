@@ -9,8 +9,8 @@ internal sealed class MainForm : Form
     private readonly CancellationTokenSource _lifetime = new();
     private readonly System.Windows.Forms.Timer _poll = new() { Interval = 3000 };
     private readonly CheckedListBox _devices = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, CheckOnClick = true, HorizontalScrollbar = true, IntegralHeight = false };
-    private readonly Button _open = new() { Text = "Abrir seleccionados", Dock = DockStyle.Top, Height = 42, Enabled = false };
-    private readonly Button _refresh = new() { Text = "Actualizar dispositivos", Dock = DockStyle.Top, Height = 35, Enabled = false };
+    private readonly ThemedButton _open = new() { Text = "Abrir seleccionados", Dock = DockStyle.Top, Height = 42, Enabled = false };
+    private readonly ThemedButton _refresh = new() { Text = "Actualizar dispositivos", Dock = DockStyle.Top, Height = 35, Enabled = false };
     private readonly CheckBox _readOnly = new() { Text = "Solo lectura", AutoSize = true };
     private readonly CheckBox _clipboard = new() { Text = "Copiar y pegar texto (PC ↔ Android)", AutoSize = true, Checked = true };
     private readonly CheckBox _external = new() { Text = "Ventanas independientes", AutoSize = true };
@@ -35,7 +35,7 @@ internal sealed class MainForm : Form
         Text = "BAV · Dispositivos ADB"; Icon = Branding.AppIcon;
         StartPosition = FormStartPosition.CenterScreen; Size = new Size(1280, 850); MinimumSize = new Size(820, 500);
         Font = new Font("Segoe UI", 9);
-        _open.Height = 30; _open.Text = "Abrir";
+        _open.Primary = true; _open.Height = 32; _open.Text = "Abrir";
         _refresh.Height = 28; _refresh.Text = "Actualizar ADB";
         _quality.Width = 230; _mode.Width = 160;
         var options = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 158, FlowDirection = FlowDirection.TopDown, WrapContents = false };
@@ -46,16 +46,20 @@ internal sealed class MainForm : Form
         options.Controls.Add(new Label { Text = "Opciones para sesiones nuevas.\nAutoriza la depuración en cada Android.", AutoSize = true });
         var deviceFrame = new ThemedBorderPanel { Dock = DockStyle.Fill };
         deviceFrame.Controls.Add(_devices);
-        _sidebar.Controls.Add(deviceFrame); _sidebar.Controls.Add(_open); _sidebar.Controls.Add(_refresh); _sidebar.Controls.Add(options);
+        var openFrame = new Panel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(0, 3, 0, 3) };
+        _open.Dock = DockStyle.Fill; openFrame.Controls.Add(_open);
+        var refreshFrame = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(0, 0, 0, 4) };
+        _refresh.Dock = DockStyle.Fill; refreshFrame.Controls.Add(_refresh);
+        _sidebar.Controls.Add(deviceFrame); _sidebar.Controls.Add(openFrame); _sidebar.Controls.Add(refreshFrame); _sidebar.Controls.Add(options);
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, WrapContents = false, Padding = new Padding(2) };
-        var devicesButton = new Button { Text = "Dispositivos", AutoSize = true, Height = 26 };
+        var devicesButton = new ThemedButton { Text = "Dispositivos", AutoSize = true, Height = 26 };
         devicesButton.Click += (_, _) => _sidebar.Visible = !_sidebar.Visible;
         toolbar.Controls.Add(devicesButton);
         _mode.Items.AddRange(["Pestañas", "Mosaico", "Mosaico vertical"]); _mode.SelectedIndex = 0; toolbar.Controls.Add(_mode);
         _theme.Items.AddRange(["Oscuro", "Claro"]); _theme.SelectedIndex = 0; toolbar.Controls.Add(_theme);
-        var diagnostics = new Button { Text = "Diagnóstico", AutoSize = true, Height = 26 };
+        var diagnostics = new ThemedButton { Text = "Diagnóstico", AutoSize = true, Height = 26 };
         diagnostics.Click += (_, _) => ShowDiagnostics(); toolbar.Controls.Add(diagnostics);
-        var help = new Button { Text = "Ayuda", AutoSize = true, Height = 26 };
+        var help = new ThemedButton { Text = "Ayuda", AutoSize = true, Height = 26 };
         help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. Los controles de cada panel se dirigen solo a ese Android.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ☀ Despertar · Pegar: texto del PC · ↗ Separar · × Cerrar\n\nPulsa ☀ para despertar la pantalla y retirar un bloqueo sin clave. Si tiene PIN o contraseña, Android lo seguirá solicitando. El clic derecho sobre la pantalla también puede despertarla; el izquierdo es un toque normal.\n\nEl modo Solo lectura desactiva la interacción. Audio desactivado. Copia texto en Windows, haz clic en un campo del Android y pulsa Ctrl+V. Copiar texto en Android también actualiza el portapapeles de la PC. Puedes desactivar Copiar y pegar texto antes de abrir una sesión; Alt+V permite pegar manualmente.\n\nEn mosaico, arrastra los separadores para repartir el espacio. Mosaico vertical apila las pantallas. Doble clic en un separador reparte a partes iguales. Se recuerdan las proporciones de ancho y alto por dispositivo, incluso al reiniciar BAV.\n\nLas pestañas ocultas mantienen su conexión. Si se pierde la conexión, BAV reabre el visor automáticamente al volver el dispositivo. Al reiniciar se recuperan los visores y sus opciones. Cierra un recuadro con × para quitarlo de la sesión guardada.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
         toolbar.Controls.Add(help);
         var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(2) };
@@ -112,8 +116,8 @@ internal sealed class MainForm : Form
 
     private void HighlightTabs()
     {
-        foreach (Button tab in _tabs.Controls)
-            if (tab.Tag == _active) tab.BackColor = Theme.Accent;
+        foreach (ThemedButton tab in _tabs.Controls)
+        { tab.Selected = tab.Tag == _active; tab.Invalidate(); }
     }
 
     private async Task InitializeAsync()
@@ -246,7 +250,7 @@ internal sealed class MainForm : Form
         foreach (Control tab in _tabs.Controls.Cast<Control>().ToArray()) tab.Dispose();
         foreach (var view in _views)
         {
-            var tab = new Button { Text = view.Device.Model + " · " + view.Device.Serial, AutoSize = true, Height = 26, Tag = view, Margin = new Padding(1) };
+            var tab = new ThemedButton { Text = view.Device.Model + " · " + view.Device.Serial, AutoSize = true, Height = 26, Tag = view, Margin = new Padding(1) };
             tab.Click += (_, _) => { _active = view; ArrangeViews(); SaveSession(); };
             _tabs.Controls.Add(tab);
         }
@@ -282,7 +286,9 @@ internal sealed class MainForm : Form
     {
         using var dialog = new Form { Icon = Branding.AppIcon, Text = "Diagnóstico · solo en memoria", Size = new Size(850, 500), StartPosition = FormStartPosition.CenterParent };
         var copy = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Both, WordWrap = false, Text = _diagnostic.Text };
-        dialog.Controls.Add(copy); Theme.Apply(dialog); dialog.Shown += (_, _) => Theme.Apply(dialog); dialog.ShowDialog(this);
+        dialog.Padding = new Padding(12);
+        var frame = new ThemedBorderPanel { Dock = DockStyle.Fill }; frame.Controls.Add(copy);
+        dialog.Controls.Add(frame); Theme.Apply(dialog); dialog.Shown += (_, _) => Theme.Apply(dialog); dialog.ShowDialog(this);
     }
 
     private async void OnClosing(object? sender, FormClosingEventArgs e)
