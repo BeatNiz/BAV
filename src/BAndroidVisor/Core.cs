@@ -17,6 +17,13 @@ public sealed record AndroidDevice(string Serial, string State, string Model, in
     public override string ToString() => Label;
 }
 
+// A failed enumeration is unknown. Only a valid inventory can confirm removal.
+public sealed record DeviceInventory(IReadOnlyList<AndroidDevice>? Android, IReadOnlyList<AndroidDevice>? Apple)
+{
+    public bool? Present(AndroidDevice device) =>
+        (device.IsIos ? Apple : Android)?.Any(d => d.Serial == device.Serial);
+}
+
 public static class DeviceParser
 {
     public static IReadOnlyList<AndroidDevice> Parse(string output)
@@ -131,6 +138,8 @@ public sealed class Toolchain
     {
         var result = await ProcessRunner.Run(CreateStartInfo(Adb, ["devices", "-l"]), TimeSpan.FromSeconds(8), cancellationToken);
         if (result.ExitCode != 0) throw new IOException("ADB: " + result.Error);
+        if (!result.Output.Contains("List of devices attached", StringComparison.Ordinal))
+            throw new IOException("Respuesta incompleta de ADB.");
         return DeviceParser.Parse(result.Output);
     }
 }

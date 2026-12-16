@@ -60,7 +60,7 @@ Build ejecuta pruebas y publica un EXE autónomo para **Windows x64** en `dist/O
 - El audio se desactiva para reducir requisitos y evitar mezclar varias fuentes.
 - La integración usa ventanas Win32 de scrcpy. No es una API de integración garantizada por scrcpy; la compatibilidad depende de SDL, DPI y controlador gráfico. **Separar** mantiene la misma sesión en una ventana independiente; también puedes seleccionar ese modo antes de abrir.
 - Los cambios de perfil, solo lectura y ventana independiente aplican a sesiones nuevas.
-- Si un teléfono se desconecta, su panel espera y reconecta automáticamente al volver el dispositivo.
+- Cuando el dispositivo desaparece de una consulta válida de ADB o Apple, BAV cierra sus visores y redistribuye el espacio. Al volver el equipo, recupera sus visores automáticamente.
 - `unauthorized`: desbloquea el teléfono y acepta la clave RSA. `offline`: revisa cable, controlador USB y estado de ADB.
 - No se instala un controlador USB automáticamente. Usa el del fabricante si Windows no reconoce el dispositivo.
 - **Diagnóstico** muestra una instantánea de las últimas líneas en memoria. Ciérralo y ábrelo para actualizar; puedes seleccionar y copiar texto.
@@ -118,7 +118,7 @@ Copia texto en Windows, haz clic en un campo editable del dispositivo y pulsa Ct
 ### Sesiones y reconexión (1.4.0)
 
 - BAV recuerda los visores abiertos, su orden, pestaña activa, modo de vista, tema, tamaño de ventana, calidad y opciones de cada dispositivo. La sesión se guarda localmente en `%LOCALAPPDATA%/BAV/session.json`; las proporciones de mosaico siguen en `layout.json`. No se guarda texto del portapapeles.
-- Al volver a abrir BAV, los dispositivos ausentes conservan su recuadro y esperan conexión. Al desconectar USB o finalizar el motor, BAV reintenta automáticamente sin duplicar sesiones. Los fallos de arranque usan esperas de 3, 6, 12, 24 y hasta 30 segundos. Cerrar un recuadro con × cancela los reintentos y lo elimina de la sesión guardada; cerrar BAV conserva los recuadros para el próximo inicio.
+- Al iniciar, solo se abren recuadros de equipos detectados. Las sesiones ausentes esperan en segundo plano sin ocupar espacio. Una consulta fallida no confirma una desconexión. Si el equipo sigue en la lista y falla la imagen, BAV conserva el recuadro y reintenta. Los fallos de arranque usan esperas de 3, 6, 12, 24 y hasta 30 segundos. Cerrar un recuadro con × cancela los reintentos y lo elimina de la sesión guardada; cerrar BAV conserva los recuadros para el próximo inicio.
 - Cada visor muestra conexión, falta de autorización, ADB offline, pantalla apagada o bloqueo. El estado de pantalla se consulta aproximadamente cada 9 segundos; si Android no lo informa, BAV lo indica sin deducirlo por una imagen negra. Un bloqueo protegido puede impedir ver el video y requiere desbloquear Android.
 - **Pegar** envía el texto del portapapeles al campo que seleccionaste en ese Android. Funciona también con sincronización automática desactivada, usando el pegado Unicode de scrcpy. Está deshabilitado en solo lectura y sin conexión. No transmite texto por comandos ADB ni lo registra en diagnósticos. Si Windows no permite enfocar el visor, se muestra el error y no se envía el atajo.
 - El destino de un pegado sigue dependiendo del campo activo en Android; BAV no puede confirmar que cualquier aplicación lo acepte. Los visores separados siguen siendo independientes después de reconectar.

@@ -11,6 +11,7 @@ internal sealed class IosDiscovery(Toolchain tools)
     private Process? _process;
     private Task _loop = Task.CompletedTask;
     public IReadOnlyList<AndroidDevice> Devices { get; private set; } = [];
+    public bool HasInventory { get; private set; }
     public string Status { get; private set; } = "iPhone: buscando USB…";
     public void Start() => _loop = RunAsync();
     private async Task RunAsync()
@@ -33,16 +34,17 @@ internal sealed class IosDiscovery(Toolchain tools)
                             timeout.CancelAfter(TimeSpan.FromSeconds(60));
                             var line = await process.StandardOutput.ReadLineAsync(timeout.Token);
                             if (line == null || line.Length > 65536) throw new IOException("Sin respuesta iOS");
-                            Devices = IosBackend.Parse(line);
                             using var json = JsonDocument.Parse(line);
-                            Status = json.RootElement.TryGetProperty("error", out _) ? "iPhone: revisa servicio/controlador Apple · Ayuda iPhone" :
+                            HasInventory = !json.RootElement.TryGetProperty("error", out _);
+                            if (HasInventory) Devices = IosBackend.Parse(line);
+                            Status = !HasInventory ? "iPhone: revisa servicio/controlador Apple · Ayuda iPhone" :
                                 Devices.Any(d => !d.Ready) ? "iPhone: abre su recuadro para vincular" : "iPhone: USB disponible";
                         }
                     }
                     finally { Kill(); _process = null; }
                 }
                 catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { break; }
-                catch (Exception) { Devices = []; Status = "iPhone: revisa servicio/controlador Apple · Ayuda iPhone"; }
+                catch (Exception) { HasInventory = false; Status = "iPhone: revisa servicio/controlador Apple · Ayuda iPhone"; }
                 await Task.Delay(10000, _lifetime.Token);
             }
         }

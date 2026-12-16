@@ -193,4 +193,14 @@ try {
     dl.Resize([[dual0.Key]], [[dual2.Key]], false, .7); dl.Save();
     Check(Math.Abs(new DeviceLayoutStore(dualLayoutPath).Ratio([[dual2.Key]], [[dual0.Key]], false)-.3)<.00001, "Screen sizes persist independently even within one device");
 } finally { File.Delete(dualLayoutPath); }
+var appleView = new AndroidDevice("ios:12345678-1234567890123456", "device", "iPhone");
+var otherView = new AndroidDevice("other", "device", "Other");
+var openViews = new[] { dual0, dual2, appleView, otherView };
+var unplugged = new DeviceInventory([otherView], [appleView]);
+Check(openViews.Where(d => unplugged.Present(d) == false).SequenceEqual(new[] { dual0, dual2 }), "Unplugging closes every panel of only the missing device");
+Check(new DeviceInventory([dual0], []).Present(dual2) == true, "Temporary secondary video loss preserves its panel");
+Check(new DeviceInventory([dual0 with { State = "offline" }], []).Present(dual2) == true, "Offline but still enumerated allows recovery");
+Check(new DeviceInventory(null, []).Present(dual0) == null && new DeviceInventory(null, []).Present(appleView) == false, "ADB failure does not mask confirmed Apple removal");
+Check(new DeviceInventory([], null).Present(appleView) == null && new DeviceInventory([], null).Present(dual0) == false, "Apple startup or failure is not a disconnect");
+Check(new DeviceInventory([dual0], [appleView]).Present(dual2) == true, "Reconnected device can restore its second panel");
 Console.WriteLine($"All {count} checks passed.");

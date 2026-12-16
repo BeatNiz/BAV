@@ -18,12 +18,15 @@ internal sealed class MainForm : Form
     private readonly ThemedComboBox _mode = new() { Width = 210, AccessibleName = "Vista" };
     private readonly FlowLayoutPanel _tabs = new() { Dock = DockStyle.Top, Height = 34, AutoScroll = true, WrapContents = false, Visible = false };
     private readonly Panel _deck = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(20, 23, 29) };
-    private readonly Label _empty = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.LightGray, Text = "BAV\n\nSelecciona uno o varios dispositivos USB y pulsa Abrir seleccionados.\n\nUsa Pestañas o Mosaico para organizar los visores." };
+    private readonly Label _empty = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.LightGray, Text = "BAV\n\nSelecciona uno o varios dispositivos USB y pulsa Abrir.\n\nUsa Pestañas o Mosaico para organizar los visores." };
     private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 22, Padding = new Padding(4, 2, 0, 0), Text = "Verificando dependencias…" };
     private readonly TextBox _diagnostic = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, WordWrap = false };
     private readonly List<DevicePanel> _views = [];
     private readonly Dictionary<string, (DateTime At, IReadOnlyList<AndroidDevice> Screens)> _displayCache = [];
     private DevicePanel? _active;
+    private readonly List<SavedDevice> _waiting = [];
+    private IReadOnlyList<AndroidDevice> _lastAndroid = [];
+    private readonly HashSet<DevicePanel> _stopping = [];
     private readonly Panel _parking = new() { Visible = false };
     private readonly DeviceLayoutStore _layout = new();
     private bool _refreshing, _closing, _closed;
@@ -64,7 +67,7 @@ internal sealed class MainForm : Form
         var diagnostics = new ThemedButton { Text = "Diagnóstico", AutoSize = true, Height = 26 };
         diagnostics.Click += (_, _) => ShowDiagnostics(); toolbar.Controls.Add(diagnostics);
         var help = new ThemedButton { Text = "Ayuda", AutoSize = true, Height = 26 };
-        help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. En Android con varias pantallas, marca cada Pantalla ID que quieras abrir. Los controles se dirigen al dispositivo y pantalla del panel; encendido y portapapeles pueden ser compartidos.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ☀ Despertar · Pegar: texto del PC · ↗ Separar · × Cerrar\n\nPulsa ☀ para despertar la pantalla y retirar un bloqueo sin clave. Si tiene PIN o contraseña, Android lo seguirá solicitando. El clic derecho sobre la pantalla también puede despertarla; el izquierdo es un toque normal.\n\nEl modo Solo lectura desactiva la interacción. Audio desactivado. Copia texto en Windows, haz clic en un campo del Android y pulsa Ctrl+V. Copiar texto en Android también actualiza el portapapeles de la PC. Puedes desactivar Copiar y pegar texto antes de abrir una sesión; Alt+V permite pegar manualmente.\n\nEn mosaico, arrastra los separadores para repartir el espacio. Mosaico vertical apila las pantallas. Doble clic en un separador reparte a partes iguales. Se recuerdan las proporciones de ancho y alto por dispositivo y pantalla, incluso al reiniciar BAV.\n\nLas pestañas ocultas mantienen su conexión. Si se pierde la conexión, BAV reabre el visor automáticamente al volver el dispositivo. Al reiniciar se recuperan los visores y sus opciones. Cierra un recuadro con × para quitarlo de la sesión guardada.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        help.Click += (_, _) => MessageBox.Show(this, "Marca dispositivos y pulsa Abrir. Dispositivos muestra u oculta la lista.\n\nHaz clic en la imagen para usar el ratón y teclado. En Android con varias pantallas, marca cada Pantalla ID que quieras abrir. Los controles se dirigen al dispositivo y pantalla del panel; encendido y portapapeles pueden ser compartidos.\n\n← Atrás · ⌂ Inicio · ▣ Recientes · ☀ Despertar · Pegar: texto del PC · ↗ Separar · × Cerrar\n\nPulsa ☀ para despertar la pantalla y retirar un bloqueo sin clave. Si tiene PIN o contraseña, Android lo seguirá solicitando. El clic derecho sobre la pantalla también puede despertarla; el izquierdo es un toque normal.\n\nEl modo Solo lectura desactiva la interacción. Audio desactivado. Copia texto en Windows, haz clic en un campo del Android y pulsa Ctrl+V. Copiar texto en Android también actualiza el portapapeles de la PC. Puedes desactivar Copiar y pegar texto antes de abrir una sesión; Alt+V permite pegar manualmente.\n\nEn mosaico, arrastra los separadores para repartir el espacio. Mosaico vertical apila las pantallas. Doble clic en un separador reparte a partes iguales. Se recuerdan las proporciones de ancho y alto por dispositivo y pantalla, incluso al reiniciar BAV.\n\nLas pestañas ocultas mantienen su conexión. Si el dispositivo desaparece, sus visores se cierran y se vuelven a abrir cuando regresa. Al reiniciar se recuperan los visores y sus opciones. Cierra un recuadro con × para quitarlo de la sesión guardada.\n\nBAV incluye el motor y lo verifica en una caché local al arrancar.", "Uso de BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
         toolbar.Controls.Add(help);
         var iosHelp = new ThemedButton { Text = "iPhone", AutoSize = true, Height = 26 };
         iosHelp.Click += (_, _) => MessageBox.Show(this, IosDeviceView.HelpText, "iPhone en BAV", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -81,6 +84,7 @@ internal sealed class MainForm : Form
         Shown += async (_, _) => { ApplyTheme(); await InitializeAsync(); };
         FormClosing += OnClosing;
         _saved = _sessionStore.Load();
+        _waiting.AddRange(_saved.Devices);
         _mode.SelectedIndex = _saved.Mode; _theme.SelectedIndex = _saved.Theme;
         _quality.SelectedIndex = _saved.Quality; _readOnly.Checked = _saved.ReadOnly;
         _clipboard.Checked = _saved.ClipboardSync; _external.Checked = _saved.External;
@@ -101,7 +105,7 @@ internal sealed class MainForm : Form
             Mode = _mode.SelectedIndex, Theme = _theme.SelectedIndex, Quality = _quality.SelectedIndex,
             ReadOnly = _readOnly.Checked, ClipboardSync = _clipboard.Checked, External = _external.Checked,
             Width = size.Width, Height = size.Height, ActiveSerial = _active?.Device.Key,
-            Devices = _views.Select(v => new SavedDevice(v.Device.Serial, v.Device.Model, v.Options)).ToArray()
+            Devices = _views.Select(v => new SavedDevice(v.Device.Serial, v.Device.Model, v.Options)).Concat(_waiting).Take(8).ToArray()
         }); }
         catch (Exception ex) { Log("No se pudo guardar la sesión: " + ex.Message); }
     }
@@ -134,11 +138,7 @@ internal sealed class MainForm : Form
         {
             _tools = await Task.Run(BundledTools.Prepare);
             if (_closing) return;
-            foreach (var saved in _saved.Devices)
-                AddView(new AndroidDevice(saved.Serial, "disconnected", saved.Model, saved.Options.DisplayId), saved.Options);
-            _active = _views.FirstOrDefault(v => v.Device.Key == _saved.ActiveSerial) ?? _active;
             ArrangeViews();
-            if (_views.Count > 0) _sidebar.Visible = false;
             _iosDiscovery = new IosDiscovery(_tools); _iosDiscovery.Start();
             _sessionReady = true;
             _open.Enabled = _refresh.Enabled = true;
@@ -161,12 +161,22 @@ internal sealed class MainForm : Form
         try
         {
             var androidTask = _tools.Devices(_lifetime.Token);
+            IReadOnlyList<AndroidDevice>? android = null;
+            try { android = _lastAndroid = await androidTask; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Log("ADB: " + ex.Message); }
+            if (_closing) return;
             _iosDevices = _iosDiscovery?.Devices ?? [];
             _iosStatus = _iosDiscovery?.Status ?? "iPhone: iniciando…";
-            IReadOnlyList<AndroidDevice> android;
-            try { android = await androidTask; }
-            catch (Exception ex) when (ex is not OperationCanceledException) { android = []; Log("ADB: " + ex.Message); }
-            var screens = await Task.WhenAll(android.Select(DiscoverScreens));
+            var inventory = new DeviceInventory(android, _iosDiscovery?.HasInventory == true ? _iosDevices : null);
+            var missing = _views.Where(v => inventory.Present(v.Device) == false && !_stopping.Contains(v)).ToArray();
+            foreach (var view in missing)
+            {
+                _displayCache.Remove(view.Device.Serial);
+                _waiting.Add(new(view.Device.Serial, view.Device.Model, view.Options));
+            }
+            await Task.WhenAll(missing.Select(CloseViewAsync));
+            if (_closing) return;
+            var screens = await Task.WhenAll(_lastAndroid.Select(DiscoverScreens));
             var devices = screens.SelectMany(x => x).Concat(_iosDevices).ToArray();
             if (_closing) return;
             var previous = _devices.Items.Cast<AndroidDevice>().Select(x => x.Label);
@@ -182,19 +192,39 @@ internal sealed class MainForm : Form
                 }
                 _devices.EndUpdate();
             }
+            var previousActive = _active;
+            var restored = false;
+            foreach (var saved in _waiting.ToArray())
+            {
+                if (_views.Count >= 8) break;
+                var device = new AndroidDevice(saved.Serial, "disconnected", saved.Model, saved.Options.DisplayId);
+                if (inventory.Present(device) != true) continue;
+                _waiting.Remove(saved);
+                if (_views.Any(v => v.Device.Key == device.Key)) continue;
+                AddView(device, saved.Options);
+                restored = true;
+            }
+            if (restored)
+            {
+                _active = previousActive ?? _views.FirstOrDefault(v => v.Device.Key == _saved.ActiveSerial) ?? _active;
+                if (previousActive == null) _sidebar.Visible = false;
+                ArrangeViews();
+                SaveSession();
+            }
             foreach (var view in _views.ToArray())
             {
+                if (inventory.Present(view.Device) != true || _stopping.Contains(view)) continue;
                 var state = devices.FirstOrDefault(d => d.Key == view.Device.Key)?.State;
                 if (state == null && !view.Device.IsIos)
                 {
-                    var physical = android.FirstOrDefault(d => d.Serial == view.Device.Serial);
+                    var physical = _lastAndroid.FirstOrDefault(d => d.Serial == view.Device.Serial);
                     state = physical?.Ready == true ? "display-missing" : physical?.State;
                 }
                 view.UpdateAvailability(state);
             }
             await Task.WhenAll(_views.ToArray().Select(v => v.ProbeAsync()));
             if (_closing) return;
-            _status.Text = $"USB · {android.Count(x => x.Ready)} Android · {_iosDevices.Count} iPhone/iPad · {_views.Count} visores · {_iosStatus}";
+            _status.Text = $"USB · {(android == null ? "ADB sin respuesta" : $"{android.Count(x => x.Ready)} Android")} · {_iosDevices.Count} iPhone/iPad · {_views.Count} visores · {_iosStatus}";
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!_closing) { _status.Text = "Error al consultar ADB: " + ex.Message; Log(ex.Message); } }
@@ -246,11 +276,14 @@ internal sealed class MainForm : Form
 
     private async Task CloseViewAsync(DevicePanel view)
     {
+        if (!_stopping.Add(view)) return;
         view.Enabled = false;
-        await view.StopAsync();
+        try { await view.StopAsync(); }
+        finally { _stopping.Remove(view); }
         if (_closing) return;
         _views.Remove(view); _deck.Controls.Remove(view); view.Dispose();
         if (_active == view) _active = _views.LastOrDefault();
+        if (_views.Count == 0) _sidebar.Visible = true;
         ArrangeViews(); SaveSession();
     }
 
