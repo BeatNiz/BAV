@@ -13,6 +13,25 @@ internal static class SessionLifecycleChecks
                 var log = new List<string>();
                 var tools = new Toolchain(Path.Combine(Path.GetTempPath(), "BAV-missing-" + Guid.NewGuid()));
                 using var view = new DeviceView(new("test", "offline", "Test"), tools, new(false, false), log.Add);
+                var rows = view.Controls.OfType<FlowLayoutPanel>().ToArray();
+                var header = rows.Single(r => r.Controls.OfType<Button>().Any(b => b.Text == "TV"));
+                var remote = rows.Single(r => r != header);
+                var toggle = header.Controls.OfType<Button>().Single(b => b.Text == "TV");
+                check(!remote.Visible, "TV controls start collapsed");
+                toggle.PerformClick();
+                check(remote.Visible && remote.Controls.Count == 5 && remote.Controls.Cast<Control>().All(c => !c.Enabled), "Offline TV cannot send directional commands");
+                foreach (var size in new Size[] { new(360, 780), new(768, 1024), new(1280, 720), new(1920, 1080), new(3840, 2160) })
+                {
+                    view.Size = size;
+                    view.PerformLayout();
+                    var screen = view.Controls.OfType<Panel>().Single(c => c.Dock == DockStyle.Fill);
+                    check(screen.Width == view.DisplayRectangle.Width && screen.Top >= remote.Bottom && screen.Height > 0 &&
+                        header.Controls.Cast<Control>().All(c => c.Right <= header.ClientSize.Width), $"Android viewport and controls fit {size}");
+                }
+                toggle.PerformClick();
+                check(!remote.Visible, "TV controls collapse without restarting video");
+                using var readOnly = new DeviceView(new("tv", "offline", "TV"), tools, new(true, false), log.Add);
+                check(!readOnly.Controls.OfType<FlowLayoutPanel>().SelectMany(r => r.Controls.OfType<Button>()).Any(b => b.Visible && b.Text == "TV"), "No remote in read-only mode");
                 view.Start(); view.Start();
                 Pump(100);
                 check(log.Count == 0, "Offline session does not launch a process");

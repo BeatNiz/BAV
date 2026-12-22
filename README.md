@@ -1,5 +1,11 @@
 # BAV
 
+## Mando de TV en Windows (1.8.0)
+
+En un visor Android interactivo, pulsa **TV** para mostrar u ocultar las cuatro direcciones y **OK**. Usa Atrás e Inicio en la barra habitual. El mando se activa por panel y permanece oculto en solo lectura. Las ventanas independientes dejan que scrcpy calcule su tamaño inicial según la imagen.
+
+Para TV Box o Fire TV con Android, el equipo debe aparecer previamente autorizado en ADB. BAV no establece conexiones de red nuevas. El firmware debe admitir captura y control. Las aplicaciones pueden limitar la navegación o proteger el vídeo. Los equipos sin ADB compatible quedan fuera de este flujo.
+
 ## Android con varias pantallas (1.7.0)
 
 En **Dispositivos**, cada pantalla publicada por Android aparece como `Modelo · Pantalla ID`. Marca las que quieras y pulsa **Abrir**. Puedes verlas juntas en **Mosaico**, apilarlas en **Mosaico vertical** o alternarlas en **Pestañas**. Cada pantalla conserva su recuadro, proporciones, opciones y restauración de sesión por separado; la pantalla principal conserva la configuración de versiones anteriores.

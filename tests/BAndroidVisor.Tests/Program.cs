@@ -203,4 +203,8 @@ Check(new DeviceInventory([dual0 with { State = "offline" }], []).Present(dual2)
 Check(new DeviceInventory(null, []).Present(dual0) == null && new DeviceInventory(null, []).Present(appleView) == false, "ADB failure does not mask confirmed Apple removal");
 Check(new DeviceInventory([], null).Present(appleView) == null && new DeviceInventory([], null).Present(dual0) == false, "Apple startup or failure is not a disconnect");
 Check(new DeviceInventory([dual0], [appleView]).Present(dual2) == true, "Reconnected device can restore its second panel");
+var tvBox = DeviceParser.Parse("192.0.2.10:5555 device model:TV_Box\n192.0.2.11:5555 offline model:Fire_TV").First(d => d.Ready);
+foreach (var key in new[] { "19", "20", "21", "22", "23" })
+    Check(tools.Navigation(tvBox, key).ArgumentList.SequenceEqual(new[] { "-s", "192.0.2.10:5555", "shell", "input", "-d", "0", "keyevent", key }), "TV key targets the correct ADB endpoint " + key);
+Check(!tools.Mirror(tvBox.Serial, "TV", new(false, true), 50001).ArgumentList.Any(a => a.StartsWith("--window-width") || a.StartsWith("--window-height") || a.StartsWith("--capture-orientation")), "Independent viewer allows native landscape and portrait sizing");
 Console.WriteLine($"All {count} checks passed.");

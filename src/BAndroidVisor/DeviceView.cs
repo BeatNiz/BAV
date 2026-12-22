@@ -40,7 +40,18 @@ internal sealed class DeviceView : DevicePanel
         var header = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, AutoScroll = true, WrapContents = false };
         var titleLabel = new Label { Text = device.Caption + (options.ReadOnly ? " · Lectura" : ""), AutoEllipsis = true, Width = 140, Height = 26, TextAlign = ContentAlignment.MiddleLeft };
         _tips.SetToolTip(titleLabel, device.Serial); header.Controls.Add(titleLabel);
-        foreach (var item in new[] { ("←", "4", "Atrás"), ("⌂", "3", "Inicio"), ("▣", "187", "Recientes"), ("☀", "224", "Despertar pantalla") })
+        var remote = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, Visible = false, WrapContents = false };
+        var tv = new ThemedButton { Text = "TV", AccessibleName = "Mostrar u ocultar mando de TV", Width = 34, Height = 26, Margin = new Padding(1), Visible = !options.ReadOnly };
+        _tips.SetToolTip(tv, tv.AccessibleName);
+        tv.Click += (_, _) =>
+        {
+            tv.Selected = !tv.Selected;
+            remote.Visible = tv.Selected;
+            tv.Invalidate();
+        };
+        header.Controls.Add(tv);
+        foreach (var item in new[] { ("←", "4", "Atrás"), ("⌂", "3", "Inicio"), ("▣", "187", "Recientes"), ("☀", "224", "Despertar pantalla"),
+            ("◀", "21", "Izquierda"), ("▲", "19", "Arriba"), ("OK", "23", "Seleccionar"), ("▼", "20", "Abajo"), ("▶", "22", "Derecha") })
         {
             var button = new ThemedButton { Text = item.Item1, AccessibleName = item.Item3, Width = 32, Height = 26, Margin = new Padding(1), Enabled = false };
             _tips.SetToolTip(button, item.Item3);
@@ -70,7 +81,8 @@ internal sealed class DeviceView : DevicePanel
                 catch (Exception ex) { _log(ex.Message); }
                 finally { if (!button.IsDisposed) button.Enabled = !options.ReadOnly && _running && _availability == "device"; }
             };
-            header.Controls.Add(button); _navigation.Add(button);
+            var row = item.Item2 is "19" or "20" or "21" or "22" or "23" ? remote : header;
+            row.Controls.Add(button); _navigation.Add(button);
         }
         _paste.Click += (_, _) =>
         {
@@ -95,8 +107,13 @@ internal sealed class DeviceView : DevicePanel
         _tips.SetToolTip(close, "Cerrar sesión");
         close.Click += (_, _) => RequestClose();
         header.Controls.Add(close);
+        header.SizeChanged += (_, _) =>
+        {
+            int buttonsWidth = header.Controls.Cast<Control>().Where(c => c != titleLabel && (c != tv || !options.ReadOnly)).Sum(c => c.Width + c.Margin.Horizontal);
+            titleLabel.Width = Math.Clamp(header.ClientSize.Width - buttonsWidth - titleLabel.Margin.Horizontal, LogicalToDeviceUnits(38), LogicalToDeviceUnits(140));
+        };
         _screen.Controls.Add(_message);
-        Controls.Add(_screen); Controls.Add(_state); Controls.Add(header);
+        Controls.Add(_screen); Controls.Add(_state); Controls.Add(remote); Controls.Add(header);
         LocationChanged += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };
         _screen.Resize += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };
         _screen.VisibleChanged += (_, _) => { if (_embedded) NativeWindow.Fit(_window, _screen); };

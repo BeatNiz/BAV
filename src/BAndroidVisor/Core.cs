@@ -104,7 +104,7 @@ public sealed class Toolchain
             $"--serial={serial}", $"--window-title={title}", "--no-audio",
             "--shortcut-mod=lalt", "--force-adb-forward", $"--port={port}",
             "--video-codec=h264", $"--max-size={options.MaxSize}", $"--max-fps={options.Fps}",
-            "--no-window-aspect-ratio-lock", "--window-width=480", "--window-height=800"
+            "--no-window-aspect-ratio-lock"
         };
         args.Add($"--display-id={options.DisplayId}");
         if (options.ReadOnly) args.Add("--no-control");
@@ -117,7 +117,7 @@ public sealed class Toolchain
 
     public ProcessStartInfo Navigation(AndroidDevice device, string key, bool legacy = false)
     {
-        if (device.IsIos || device.DisplayId < 0 || key is not ("3" or "4" or "187" or "224")) throw new ArgumentException("Control Android no válido.");
+        if (device.IsIos || device.DisplayId < 0 || key is not ("3" or "4" or "187" or "224" or "19" or "20" or "21" or "22" or "23")) throw new ArgumentException("Control Android no válido.");
         if (legacy && device.DisplayId != 0) throw new NotSupportedException("Android anterior a 10 no permite controlar pantallas secundarias.");
         var args = new List<string> { "-s", device.Serial, "shell", "input" };
         if (!legacy) args.AddRange(["-d", device.DisplayId.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
